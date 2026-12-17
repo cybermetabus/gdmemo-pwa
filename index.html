@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f1117" id="meta-theme-color" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>GDMemo</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="./favicon.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Left Folder Drawer / Sidebar -->
+    <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+    <aside id="sidebar-drawer" class="sidebar-drawer">
+      <div class="drawer-header">
+        <div class="brand-row">
+          <span class="brand-badge">GD</span>
+          <div>
+            <div class="brand-title">GDMemo</div>
+            <div class="brand-sub">Mac ↔ Galaxy 실시간 동기화</div>
+          </div>
+        </div>
+        <button id="btn-close-drawer" class="icon-btn mobile-only" aria-label="폴더 창 닫기">✕</button>
+      </div>
+
+      <!-- PWA Install Banner (Galaxy Chrome / Samsung Internet) -->
+      <div id="pwa-install-card" class="install-card hidden">
+        <div class="install-card-text">
+          <strong>📲 갤럭시 홈 화면에 앱 설치</strong>
+          <span>네이티브 앱처럼 전체화면·오프라인으로 바로 열립니다.</span>
+        </div>
+        <button id="btn-install-pwa" class="primary-pill-btn">설치</button>
+      </div>
+
+      <div class="drawer-scroll">
+        <div class="section-caption">스마트 분류</div>
+        <div id="smart-filters" class="nav-list"></div>
+
+        <div class="section-header-row">
+          <span class="section-caption">중첩 폴더</span>
+          <button id="btn-new-root-folder" class="mini-action-btn">+ 새 폴더</button>
+        </div>
+        <div id="folder-tree" class="folder-tree"></div>
+      </div>
+
+      <div class="drawer-footer">
+        <button id="btn-open-sync-modal-drawer" class="sync-footer-btn">
+          <span id="drawer-sync-dot" class="sync-dot gray"></span>
+          <span id="drawer-sync-label">클라우드 동기화 설정</span>
+        </button>
+        <button id="btn-toggle-theme" class="icon-pill-btn" title="밝은 모드 / 다크 모드 전환">
+          <span id="theme-toggle-label">🌙 다크</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Center Memo List Pane -->
+    <section id="list-pane" class="list-pane">
+      <header class="top-app-bar">
+        <button id="btn-open-drawer" class="icon-btn mobile-only" aria-label="폴더 메뉴 열기">☰</button>
+        <div class="header-title-wrap">
+          <div id="current-folder-breadcrumb" class="header-breadcrumb hidden"></div>
+          <h1 id="current-filter-title" class="header-title">전체 메모</h1>
+        </div>
+        <div class="header-actions">
+          <button id="btn-sync-now" class="sync-status-pill" title="동기화 상태 및 설정">
+            <span id="top-sync-dot" class="sync-dot gray"></span>
+            <span id="top-sync-text">연결 필요</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Quick Filter Chips & Search Bar -->
+      <div class="list-controls">
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input id="search-input" type="search" placeholder="제목, 본문, 폴더 검색..." autocomplete="off" />
+          <button id="btn-clear-search" class="clear-btn hidden" aria-label="검색어 지우기">✕</button>
+        </div>
+
+        <div class="quick-chips-row">
+          <div id="quick-filter-chips" class="chips-scroll"></div>
+          <button id="btn-cycle-sort" class="sort-chip-btn" title="정렬 기준 변경">수정일 ↓</button>
+        </div>
+
+        <div id="subfolder-bar" class="subfolder-bar hidden"></div>
+      </div>
+
+      <div id="memo-list-container" class="memo-list-container"></div>
+
+      <!-- Galaxy One UI Bottom-Right Floating New Memo Button -->
+      <button id="fab-new-memo" class="fab-btn" aria-label="새 메모 작성">
+        <span class="fab-plus">＋</span>
+        <span class="fab-label">새 메모</span>
+      </button>
+    </section>
+
+    <!-- Right / Detail Memo Viewer & Editor Pane -->
+    <main id="detail-pane" class="detail-pane mobile-hidden">
+      <header class="detail-top-bar">
+        <button id="btn-back-to-list" class="back-btn mobile-only">
+          <span>←</span>
+          <span>목록</span>
+        </button>
+
+        <!-- Mode Segmented Toggle: Default Markdown View vs Raw Edit -->
+        <div class="mode-segmented" role="tablist" aria-label="메모 보기 모드">
+          <button id="btn-mode-markdown" class="mode-seg-btn active" role="tab">마크다운 보기</button>
+          <button id="btn-mode-raw" class="mode-seg-btn" role="tab">원문·편집</button>
+        </div>
+
+        <div class="detail-actions">
+          <button id="btn-toggle-star" class="icon-btn" title="중요 메모">☆</button>
+          <button id="btn-open-memo-menu" class="icon-btn" title="폴더·테마·삭제 메뉴">⋮</button>
+        </div>
+      </header>
+
+      <!-- Secondary Metadata Strip: Folder Pill + Color Theme Dots -->
+      <div id="detail-meta-bar" class="detail-meta-bar">
+        <button id="btn-move-folder" class="folder-picker-pill">
+          <span>📁</span>
+          <span id="detail-folder-label">미분류</span>
+          <span>▾</span>
+        </button>
+
+        <div id="theme-dots-bar" class="theme-dots-bar"></div>
+      </div>
+
+      <!-- Trashed Notice Banner -->
+      <div id="trash-banner" class="trash-banner hidden">
+        <span>휴지통에 있는 메모입니다.</span>
+        <div class="trash-banner-actions">
+          <button id="btn-restore-memo" class="primary-pill-btn">복원</button>
+          <button id="btn-perm-delete-memo" class="danger-pill-btn">영구 삭제</button>
+        </div>
+      </div>
+
+      <!-- Empty State (Tablet / Desktop Split) -->
+      <div id="detail-empty-state" class="detail-empty-state hidden">
+        <div class="empty-icon">📝</div>
+        <div class="empty-title">메모를 선택하거나 새로 작성하세요</div>
+        <div class="empty-sub">맥에서 작성한 마크다운 대본, 체크리스트, 플레이북이 실시간으로 동기화됩니다.</div>
+      </div>
+
+      <!-- Active Memo Content Area -->
+      <div id="detail-workspace" class="detail-workspace">
+        <div id="detail-theme-accent" class="detail-theme-accent"></div>
+
+        <input id="memo-title-input" class="memo-title-input" type="text" placeholder="메모 제목을 입력하세요" autocomplete="off" />
+
+        <!-- Rendered Markdown Document View (Default) -->
+        <article id="markdown-render-view" class="markdown-doc-view"></article>
+
+        <!-- Raw Markdown Source Editor -->
+        <div id="raw-editor-wrap" class="raw-editor-wrap hidden">
+          <div class="quick-format-bar">
+            <button type="button" data-fmt="h2">## 제목</button>
+            <button type="button" data-fmt="bold">**굵게**</button>
+            <button type="button" data-fmt="task">☑ 할 일</button>
+            <button type="button" data-fmt="bullet">• 목록</button>
+            <button type="button" data-fmt="code">`코드`</button>
+            <button type="button" data-fmt="fence">```대본```</button>
+            <button type="button" data-fmt="quote">&gt; 인용</button>
+          </div>
+          <textarea id="memo-content-textarea" class="memo-textarea" placeholder="마크다운 또는 일반 텍스트로 자유롭게 작성하세요..."></textarea>
+        </div>
+
+        <footer class="detail-footer">
+          <span id="memo-updated-label">수정됨</span>
+          <div class="detail-footer-right">
+            <button id="btn-footer-toggle-mode" class="text-link-btn">원문·편집으로 전환</button>
+            <span class="dot-sep">·</span>
+            <span id="memo-char-count">0자</span>
+          </div>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <!-- Action Bottom Sheet (Memo Options / Folder Move / Folder Manage) -->
+  <div id="sheet-backdrop" class="modal-backdrop hidden">
+    <div id="action-sheet" class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3 id="sheet-title">메뉴</h3>
+        <button id="btn-close-sheet" class="icon-btn">✕</button>
+      </div>
+      <div id="sheet-body" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <!-- Cloud Sync Setup Modal -->
+  <div id="sync-modal-backdrop" class="modal-backdrop hidden">
+    <div class="sync-modal">
+      <div class="sheet-header">
+        <h3>☁️ Mac ↔ 갤럭시 실시간 동기화</h3>
+        <button id="btn-close-sync-modal" class="icon-btn">✕</button>
+      </div>
+      <div class="sync-modal-body">
+        <div class="sync-tip-box">
+          <strong>💡 가장 빠른 연결 방법 (1초 자동 입력)</strong>
+          <p>Mac용 <strong>GDMemo 상단 [📱 갤럭시 동기화]</strong> 버튼을 눌러 화면에 뜬 <strong>QR 코드</strong>를 갤럭시 기본 카메라로 스캔하면 아래 3개 항목이 자동으로 채워지고 즉시 동기화됩니다!</p>
+        </div>
+
+        <label class="field-label">Supabase Project URL</label>
+        <input id="input-supabase-url" class="text-input" type="text" placeholder="Supabase 프로젝트 URL 붙여넣기" autocomplete="off" spellcheck="false" />
+
+        <label class="field-label">Anon / Publishable API Key</label>
+        <input id="input-supabase-key" class="text-input mono" type="password" placeholder="anon public 또는 publishable 키 입력" autocomplete="off" spellcheck="false" />
+
+        <label class="field-label">동기화 보안 키 (Mac과 동일한 비밀 키)</label>
+        <div class="inline-input-row">
+          <input id="input-sync-secret" class="text-input mono" type="text" placeholder="예: gdm-xxxx-xxxx-xxxx" autocomplete="off" spellcheck="false" />
+          <button id="btn-toggle-key-vis" type="button" class="secondary-btn">키 보기</button>
+        </div>
+
+        <div id="sync-modal-status" class="sync-modal-status">Mac GDMemo와 동일한 보안 키를 입력하면 암호화 해시(SHA-256)로 내 기기끼리만 격리 동기화됩니다.</div>
+
+        <div class="modal-btn-row">
+          <button id="btn-disconnect-sync" type="button" class="secondary-btn">연결 해제</button>
+          <button id="btn-save-sync" type="button" class="primary-btn">저장 및 지금 동기화</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Feedback -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

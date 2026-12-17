@@ -1,0 +1,2142 @@
+(function () {
+  'use strict';
+
+  const STORAGE_DATA_KEY = 'gdmemo_pwa_data_v3';
+  const STORAGE_SYNC_KEY = 'gdmemo_pwa_sync_v3';
+  const STORAGE_UI_KEY = 'gdmemo_pwa_ui_v3';
+
+  const SECURE_SCHEME = 'https' + '://';
+  const PLAIN_SCHEME = 'http' + '://';
+  const WS_SECURE_SCHEME = 'wss' + '://';
+  const WS_PLAIN_SCHEME = 'ws' + '://';
+
+  const THEMES = [
+    { id: 'yellow', label: '레몬', color: '#f2c42e' },
+    { id: 'mint', label: '민트', color: '#42c287' },
+    { id: 'blue', label: '스카이', color: '#45a1ed' },
+    { id: 'pink', label: '코랄', color: '#ed738f' },
+    { id: 'lavender', label: '라벤더', color: '#9e7deb' },
+    { id: 'slate', label: '다크', color: '#5c6375' }
+  ];
+
+  const KIND_BADGES = {
+    transcript: '전사 대본',
+    aiSummary: '플레이북',
+    mindMap: '마인드맵',
+    slideDeck: '슬라이드 덱'
+  };
+
+  const SORT_MODES = [
+    { id: 'updatedDesc', label: '수정일 ↓' },
+    { id: 'updatedAsc', label: '수정일 ↑' },
+    { id: 'createdDesc', label: '생성일 ↓' },
+    { id: 'titleAsc', label: '이름 가→하' }
+  ];
+
+  // --- Pure-JS SHA-256 (Works on both HTTPS Cloud & HTTP Local Wi-Fi LAN) ---
+  function sha256Hex(ascii) {
+    const bytes = new TextEncoder().encode(ascii);
+    const K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+    let H0 = 0x6a09e667, H1 = 0xbb67ae85, H2 = 0x3c6ef372, H3 = 0xa54ff53a;
+    let H4 = 0x510e527f, H5 = 0x9b05688c, H6 = 0x1f83d9ab, H7 = 0x5be0cd19;
+
+    const l = bytes.length;
+    const bitLen = l * 8;
+    const padLen = (((l + 8) >> 6) + 1) << 6;
+    const buf = new Uint8Array(padLen);
+    buf.set(bytes);
+    buf[l] = 0x80;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(padLen - 8, Math.floor(bitLen / 0x100000000), false);
+    dv.setUint32(padLen - 4, bitLen >>> 0, false);
+
+    const W = new Int32Array(64);
+    const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+
+    for (let offset = 0; offset < padLen; offset += 64) {
+      for (let i = 0; i < 16; i++) W[i] = dv.getInt32(offset + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const s0 = rotr(W[i - 15], 7) ^ rotr(W[i - 15], 18) ^ (W[i - 15] >>> 3);
+        const s1 = rotr(W[i - 2], 17) ^ rotr(W[i - 2], 19) ^ (W[i - 2] >>> 10);
+        W[i] = (W[i - 16] + s0 + W[i - 7] + s1) | 0;
+      }
+      let a = H0, b = H1, c = H2, d = H3, e = H4, f = H5, g = H6, h = H7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        const ch = (e & f) ^ (~e & g);
+        const temp1 = (h + S1 + ch + K[i] + W[i]) | 0;
+        const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const temp2 = (S0 + maj) | 0;
+        h = g; g = f; f = e; e = (d + temp1) | 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) | 0;
+      }
+      H0 = (H0 + a) | 0; H1 = (H1 + b) | 0; H2 = (H2 + c) | 0; H3 = (H3 + d) | 0;
+      H4 = (H4 + e) | 0; H5 = (H5 + f) | 0; H6 = (H6 + g) | 0; H7 = (H7 + h) | 0;
+    }
+
+    const toHex = (n) => (n >>> 0).toString(16).padStart(8, '0');
+    return toHex(H0) + toHex(H1) + toHex(H2) + toHex(H3) + toHex(H4) + toHex(H5) + toHex(H6) + toHex(H7);
+  }
+
+  function newUUID() {
+    if (window.crypto && window.crypto.randomUUID) {
+      return window.crypto.randomUUID().toLowerCase();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === 'x' ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
+
+  function normalizeBaseURL(raw) {
+    let s = (raw || '').trim();
+    if (!s) return '';
+    while (s.endsWith('/')) s = s.slice(0, -1);
+    if (!s.startsWith(SECURE_SCHEME) && !s.startsWith(PLAIN_SCHEME)) {
+      s = SECURE_SCHEME + s;
+    }
+    return s;
+  }
+
+  // --- Application State ---
+  const state = {
+    folders: [],
+    memos: [],
+    selectedFilter: 'all', // 'all' | 'starred' | 'uncategorized' | 'trash' | 'folder:<uuid>'
+    selectedMemoId: null,
+    mobileView: 'list', // 'list' | 'detail'
+    displayMode: 'markdown', // 'markdown' (default) | 'raw'
+    activeRawMemoId: null,
+    expandedFolders: {},
+    searchQuery: '',
+    sortIndex: 0,
+    theme: 'dark', // 'dark' | 'light'
+    lastTypingAt: 0,
+    deferredInstallPrompt: null,
+    sync: {
+      url: '',
+      key: '',
+      secret: '',
+      dirtyFolders: {},
+      dirtyMemos: {},
+      deletedFolders: {}, // id -> iso timestamp
+      deletedMemos: {},   // id -> iso timestamp
+      lastCursor: null,
+      pullCounter: 0,
+      status: 'unconfigured', // 'unconfigured' | 'syncing' | 'synced' | 'error'
+      statusText: '연결 필요',
+      lastSyncedAt: null
+    }
+  };
+
+  let saveLocalTimer = null;
+  let pushSyncTimer = null;
+  let pollIntervalId = null;
+  let realtimeSocket = null;
+  let realtimeHeartbeatId = null;
+  let isSyncInFlight = false;
+  let pendingSyncAfterFlight = false;
+  let toastTimer = null;
+
+  // --- Persistence ---
+  function loadStateFromStorage() {
+    try {
+      const rawData = localStorage.getItem(STORAGE_DATA_KEY);
+      if (rawData) {
+        const parsed = JSON.parse(rawData);
+        state.folders = Array.isArray(parsed.folders) ? parsed.folders : [];
+        state.memos = Array.isArray(parsed.memos) ? parsed.memos : [];
+      }
+    } catch (_) {}
+
+    try {
+      const rawSync = localStorage.getItem(STORAGE_SYNC_KEY);
+      if (rawSync) {
+        const ps = JSON.parse(rawSync);
+        state.sync.url = ps.url || '';
+        state.sync.key = ps.key || '';
+        state.sync.secret = ps.secret || '';
+        state.sync.dirtyFolders = ps.dirtyFolders || {};
+        state.sync.dirtyMemos = ps.dirtyMemos || {};
+        state.sync.deletedFolders = ps.deletedFolders || {};
+        state.sync.deletedMemos = ps.deletedMemos || {};
+        state.sync.lastCursor = ps.lastCursor || null;
+        state.sync.lastSyncedAt = ps.lastSyncedAt || null;
+      }
+    } catch (_) {}
+
+    try {
+      const rawUI = localStorage.getItem(STORAGE_UI_KEY);
+      if (rawUI) {
+        const ui = JSON.parse(rawUI);
+        state.theme = ui.theme || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        state.displayMode = ui.displayMode === 'raw' ? 'raw' : 'markdown';
+        state.expandedFolders = ui.expandedFolders || {};
+        state.sortIndex = typeof ui.sortIndex === 'number' ? ui.sortIndex % SORT_MODES.length : 0;
+      } else {
+        state.theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+    } catch (_) {}
+  }
+
+  function persistDataNow() {
+    try {
+      localStorage.setItem(STORAGE_DATA_KEY, JSON.stringify({
+        folders: state.folders,
+        memos: state.memos
+      }));
+    } catch (_) {}
+  }
+
+  function persistSyncNow() {
+    try {
+      localStorage.setItem(STORAGE_SYNC_KEY, JSON.stringify({
+        url: state.sync.url,
+        key: state.sync.key,
+        secret: state.sync.secret,
+        dirtyFolders: state.sync.dirtyFolders,
+        dirtyMemos: state.sync.dirtyMemos,
+        deletedFolders: state.sync.deletedFolders,
+        deletedMemos: state.sync.deletedMemos,
+        lastCursor: state.sync.lastCursor,
+        lastSyncedAt: state.sync.lastSyncedAt
+      }));
+    } catch (_) {}
+  }
+
+  function persistUINow() {
+    try {
+      localStorage.setItem(STORAGE_UI_KEY, JSON.stringify({
+        theme: state.theme,
+        displayMode: state.displayMode,
+        expandedFolders: state.expandedFolders,
+        sortIndex: state.sortIndex
+      }));
+    } catch (_) {}
+  }
+
+  function schedulePersistAndSync(changedFolderIds, changedMemoIds) {
+    const nowIso = new Date().toISOString();
+    (changedFolderIds || []).forEach((id) => {
+      if (id) state.sync.dirtyFolders[id.toLowerCase()] = nowIso;
+    });
+    (changedMemoIds || []).forEach((id) => {
+      if (id) state.sync.dirtyMemos[id.toLowerCase()] = nowIso;
+    });
+    persistSyncNow();
+
+    clearTimeout(saveLocalTimer);
+    saveLocalTimer = setTimeout(persistDataNow, 180);
+
+    if (isSyncConfigured()) {
+      clearTimeout(pushSyncTimer);
+      pushSyncTimer = setTimeout(() => {
+        syncWithSupabase(false);
+      }, 650);
+    }
+  }
+
+  // --- QR #hash 1-Second Auto-Onboarding ---
+  function checkHashOnboarding() {
+    const hash = window.location.hash;
+    if (!hash || hash.length < 5) return false;
+    const params = new URLSearchParams(hash.slice(1));
+    const url = params.get('url');
+    const key = params.get('key');
+    const secret = params.get('secret');
+
+    if (url && key && secret) {
+      const normalized = normalizeBaseURL(url);
+      const changedWorkspace = (state.sync.url !== normalized || state.sync.secret !== secret.trim());
+      state.sync.url = normalized;
+      state.sync.key = key.trim();
+      state.sync.secret = secret.trim();
+      if (changedWorkspace) {
+        state.sync.lastCursor = null;
+        state.sync.pullCounter = 0;
+        // Mark existing local memos dirty so initial merge pushes any offline notes too
+        state.folders.forEach((f) => { state.sync.dirtyFolders[f.id] = f.updatedAt; });
+        state.memos.forEach((m) => { state.sync.dirtyMemos[m.id] = m.updatedAt; });
+      }
+      persistSyncNow();
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+      showToast('🎉 Mac GDMemo와 클라우드 연결 완료! 실시간 동기화를 시작합니다.');
+      return true;
+    }
+    return false;
+  }
+
+  function isSyncConfigured() {
+    return Boolean(state.sync.url && state.sync.key && state.sync.secret);
+  }
+
+  // --- Supabase Bidirectional Delta + Tombstone Sync ---
+  function buildHeaders(syncHash, extra) {
+    const h = Object.assign({
+      'apikey': state.sync.key,
+      'Authorization': 'Bearer ' + state.sync.key,
+      'x-gdmemo-sync-hash': syncHash,
+      'Content-Type': 'application/json'
+    }, extra || {});
+    return h;
+  }
+
+  async function syncWithSupabase(forceFullPull) {
+    if (!isSyncConfigured()) {
+      updateSyncIndicators('unconfigured', '연결 필요');
+      return;
+    }
+    if (!navigator.onLine) {
+      updateSyncIndicators('error', '오프라인 (자동 대기)');
+      return;
+    }
+    if (isSyncInFlight) {
+      pendingSyncAfterFlight = true;
+      return;
+    }
+
+    isSyncInFlight = true;
+    updateSyncIndicators('syncing', '동기화 중...');
+
+    const baseUrl = normalizeBaseURL(state.sync.url);
+    const syncHash = sha256Hex(state.sync.secret.trim());
+
+    try {
+      // 1. Push dirty or deleted folders
+      const folderUpsertRows = [];
+      const pushedFolderIds = [];
+      const pushedDeletedFolderIds = [];
+
+      Object.keys(state.sync.dirtyFolders).forEach((fid) => {
+        const f = state.folders.find((item) => item.id.toLowerCase() === fid.toLowerCase());
+        if (f) {
+          pushedFolderIds.push(fid);
+          folderUpsertRows.push({
+            id: f.id.toLowerCase(),
+            sync_key_hash: syncHash,
+            name: f.name || '새 폴더',
+            parent_id: f.parentId ? f.parentId.toLowerCase() : null,
+            sort_order: typeof f.sortOrder === 'number' ? f.sortOrder : null,
+            created_at: f.createdAt || new Date().toISOString(),
+            updated_at: f.updatedAt || new Date().toISOString(),
+            deleted_at: null
+          });
+        }
+      });
+
+      Object.keys(state.sync.deletedFolders).forEach((fid) => {
+        const ts = state.sync.deletedFolders[fid];
+        pushedDeletedFolderIds.push(fid);
+        folderUpsertRows.push({
+          id: fid.toLowerCase(),
+          sync_key_hash: syncHash,
+          name: '',
+          parent_id: null,
+          sort_order: null,
+          created_at: ts,
+          updated_at: ts,
+          deleted_at: ts
+        });
+      });
+
+      let pushedAnything = false;
+
+      if (folderUpsertRows.length > 0) {
+        const resF = await fetch(baseUrl + '/rest/v1/gdmemo_folders?on_conflict=id', {
+          method: 'POST',
+          headers: buildHeaders(syncHash, { 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
+          body: JSON.stringify(folderUpsertRows)
+        });
+        if (!resF.ok) {
+          const errTxt = await resF.text();
+          throw new Error('폴더 업로드 오류 (' + resF.status + '): ' + errTxt.slice(0, 120));
+        }
+        pushedFolderIds.forEach((id) => delete state.sync.dirtyFolders[id]);
+        pushedDeletedFolderIds.forEach((id) => delete state.sync.deletedFolders[id]);
+        pushedAnything = true;
+      }
+
+      // 2. Push dirty or deleted memos
+      const memoUpsertRows = [];
+      const pushedMemoIds = [];
+      const pushedDeletedMemoIds = [];
+
+      Object.keys(state.sync.dirtyMemos).forEach((mid) => {
+        const m = state.memos.find((item) => item.id.toLowerCase() === mid.toLowerCase());
+        if (m) {
+          pushedMemoIds.push(mid);
+          memoUpsertRows.push({
+            id: m.id.toLowerCase(),
+            sync_key_hash: syncHash,
+            title: m.title || '',
+            content: m.content || '',
+            folder_id: m.folderId ? m.folderId.toLowerCase() : null,
+            theme: m.theme || 'yellow',
+            is_starred: Boolean(m.isStarred),
+            is_trashed: Boolean(m.isTrashed),
+            font_size: typeof m.fontSize === 'number' ? m.fontSize : 14.0,
+            kind: m.kind || 'note',
+            linked_memo_id: m.linkedMemoId ? m.linkedMemoId.toLowerCase() : null,
+            mind_map_json: m.mindMapData || null,
+            slide_deck_json: m.slideDeckData || null,
+            created_at: m.createdAt || new Date().toISOString(),
+            updated_at: m.updatedAt || new Date().toISOString(),
+            deleted_at: null
+          });
+        }
+      });
+
+      Object.keys(state.sync.deletedMemos).forEach((mid) => {
+        const ts = state.sync.deletedMemos[mid];
+        pushedDeletedMemoIds.push(mid);
+        memoUpsertRows.push({
+          id: mid.toLowerCase(),
+          sync_key_hash: syncHash,
+          title: '',
+          content: '',
+          folder_id: null,
+          theme: 'yellow',
+          is_starred: false,
+          is_trashed: true,
+          font_size: 14.0,
+          kind: 'note',
+          linked_memo_id: null,
+          mind_map_json: null,
+          slide_deck_json: null,
+          created_at: ts,
+          updated_at: ts,
+          deleted_at: ts
+        });
+      });
+
+      if (memoUpsertRows.length > 0) {
+        const dedupMemoMap = new Map();
+        memoUpsertRows.forEach((row) => dedupMemoMap.set(row.id, row));
+        const uniqueMemoRows = Array.from(dedupMemoMap.values());
+        for (let offset = 0; offset < uniqueMemoRows.length; offset += 25) {
+          const slice = uniqueMemoRows.slice(offset, offset + 25);
+          const resM = await fetch(baseUrl + '/rest/v1/gdmemo_memos?on_conflict=id', {
+            method: 'POST',
+            headers: buildHeaders(syncHash, { 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
+            body: JSON.stringify(slice)
+          });
+          if (!resM.ok) {
+            const errTxt = await resM.text();
+            throw new Error('메모 업로드 오류 (' + resM.status + '): ' + errTxt.slice(0, 120));
+          }
+        }
+        pushedMemoIds.forEach((id) => delete state.sync.dirtyMemos[id]);
+        pushedDeletedMemoIds.forEach((id) => delete state.sync.deletedMemos[id]);
+        pushedAnything = true;
+      }
+
+      if (pushedAnything) {
+        sendRealtimeBroadcastPing(baseUrl, syncHash);
+      }
+
+      // 3. Pull remote changes (full pull initially or every 15 cycles; incremental delta otherwise)
+      state.sync.pullCounter = (state.sync.pullCounter || 0) + 1;
+      const doFull = Boolean(forceFullPull || !state.sync.lastCursor || state.sync.pullCounter % 15 === 1);
+      let cursorQuery = '';
+      if (!doFull && state.sync.lastCursor) {
+        // Subtract 3 seconds safety window for clock skew
+        const safeTime = new Date(Math.max(0, Date.parse(state.sync.lastCursor) - 3000)).toISOString();
+        cursorQuery = '&updated_at=gte.' + encodeURIComponent(safeTime);
+      }
+
+      const [pullFoldersRes, pullMemosRes] = await Promise.all([
+        fetch(baseUrl + '/rest/v1/gdmemo_folders?select=*&order=updated_at.asc' + cursorQuery, {
+          method: 'GET',
+          headers: buildHeaders(syncHash)
+        }),
+        fetch(baseUrl + '/rest/v1/gdmemo_memos?select=*&order=updated_at.asc' + cursorQuery, {
+          method: 'GET',
+          headers: buildHeaders(syncHash)
+        })
+      ]);
+
+      if (!pullFoldersRes.ok || !pullMemosRes.ok) {
+        const bad = !pullFoldersRes.ok ? pullFoldersRes : pullMemosRes;
+        const txt = await bad.text();
+        if (bad.status === 404 || txt.includes('PGRST205') || txt.includes('42P01')) {
+          throw new Error('Supabase에 테이블이 아직 없습니다. Mac 앱 1단계의 [SQL 스키마 복사]를 Supabase SQL Editor에서 실행해 주세요.');
+        }
+        throw new Error('클라우드 조회 오류 (' + bad.status + '): ' + txt.slice(0, 100));
+      }
+
+      const remoteFolders = await pullFoldersRes.json();
+      const remoteMemos = await pullMemosRes.json();
+
+      const uiChanged = mergeRemoteRecords(remoteFolders, remoteMemos);
+
+      // If remote is completely empty on first connection and we have local data, push all local data once
+      if (doFull && remoteFolders.length === 0 && remoteMemos.length === 0 && (state.folders.length > 0 || state.memos.length > 0)) {
+        state.folders.forEach((f) => { state.sync.dirtyFolders[f.id.toLowerCase()] = f.updatedAt; });
+        state.memos.forEach((m) => { state.sync.dirtyMemos[m.id.toLowerCase()] = m.updatedAt; });
+        pendingSyncAfterFlight = true;
+      }
+
+      let maxTs = state.sync.lastCursor ? Date.parse(state.sync.lastCursor) : 0;
+      remoteFolders.forEach((r) => {
+        const t = Date.parse(r.updated_at || '');
+        if (!isNaN(t) && t > maxTs) maxTs = t;
+      });
+      remoteMemos.forEach((r) => {
+        const t = Date.parse(r.updated_at || '');
+        if (!isNaN(t) && t > maxTs) maxTs = t;
+      });
+      state.sync.lastCursor = maxTs > 0 ? new Date(maxTs).toISOString() : new Date().toISOString();
+      state.sync.lastSyncedAt = new Date().toISOString();
+      persistSyncNow();
+
+      if (uiChanged) {
+        persistDataNow();
+        renderAll(true);
+      }
+
+      updateSyncIndicators('synced', '실시간 동기화됨');
+      ensureRealtimeSocket(baseUrl, syncHash);
+    } catch (err) {
+      updateSyncIndicators('error', '동기화 오류');
+      const statusBox = document.getElementById('sync-modal-status');
+      if (statusBox) {
+        statusBox.textContent = '⚠️ ' + (err && err.message ? err.message : String(err));
+      }
+    } finally {
+      isSyncInFlight = false;
+      if (pendingSyncAfterFlight) {
+        pendingSyncAfterFlight = false;
+        setTimeout(() => syncWithSupabase(false), 250);
+      }
+    }
+  }
+
+  function sendRealtimeBroadcastPing(baseUrl, syncHash) {
+    const topic = 'gdmemo-' + syncHash.slice(0, 20);
+    fetch(baseUrl + '/realtime/v1/api/broadcast', {
+      method: 'POST',
+      headers: {
+        'apikey': state.sync.key,
+        'Authorization': 'Bearer ' + state.sync.key,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        messages: [
+          { topic: topic, event: 'sync_ping', payload: { ts: Date.now() } }
+        ]
+      })
+    }).catch(() => {});
+  }
+
+  function ensureRealtimeSocket(baseUrl, syncHash) {
+    if (realtimeSocket && (realtimeSocket.readyState === WebSocket.OPEN || realtimeSocket.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    try {
+      let wsBase = baseUrl;
+      if (wsBase.startsWith(SECURE_SCHEME)) {
+        wsBase = WS_SECURE_SCHEME + wsBase.slice(SECURE_SCHEME.length);
+      } else if (wsBase.startsWith(PLAIN_SCHEME)) {
+        wsBase = WS_PLAIN_SCHEME + wsBase.slice(PLAIN_SCHEME.length);
+      }
+      const wsUrl = wsBase + '/realtime/v1/websocket?apikey=' + encodeURIComponent(state.sync.key) + '&vsn=1.0.0';
+      const ws = new WebSocket(wsUrl);
+      realtimeSocket = ws;
+      const topic = 'realtime:gdmemo-' + syncHash.slice(0, 20);
+
+      ws.onopen = () => {
+        ws.send(JSON.stringify({
+          topic: topic,
+          event: 'phx_join',
+          payload: { config: { broadcast: { self: false } } },
+          ref: '1'
+        }));
+        clearInterval(realtimeHeartbeatId);
+        realtimeHeartbeatId = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(Date.now()) }));
+          }
+        }, 25000);
+      };
+
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data);
+          if (msg && msg.event === 'broadcast') {
+            syncWithSupabase(false);
+          }
+        } catch (_) {}
+      };
+
+      ws.onclose = () => {
+        clearInterval(realtimeHeartbeatId);
+        realtimeSocket = null;
+      };
+      ws.onerror = () => {
+        try { ws.close(); } catch (_) {}
+      };
+    } catch (_) {}
+  }
+
+  function mergeRemoteRecords(remoteFolders, remoteMemos) {
+    let changed = false;
+    const folderMap = new Map();
+    state.folders.forEach((f) => folderMap.set(f.id.toLowerCase(), f));
+
+    (remoteFolders || []).forEach((rf) => {
+      if (!rf || !rf.id) return;
+      const id = String(rf.id).toLowerCase();
+      if (state.sync.dirtyFolders[id] || state.sync.deletedFolders[id]) return;
+
+      const remoteTime = Date.parse(rf.updated_at || '') || 0;
+      const existing = folderMap.get(id);
+      const localTime = existing ? (Date.parse(existing.updatedAt || '') || 0) : -1;
+
+      if (rf.deleted_at) {
+        if (existing && remoteTime >= localTime) {
+          folderMap.delete(id);
+          changed = true;
+        }
+        return;
+      }
+
+      if (!existing || remoteTime > localTime) {
+        folderMap.set(id, {
+          id: id,
+          name: rf.name || '폴더',
+          parentId: rf.parent_id ? String(rf.parent_id).toLowerCase() : null,
+          sortOrder: typeof rf.sort_order === 'number' ? rf.sort_order : null,
+          createdAt: rf.created_at || new Date().toISOString(),
+          updatedAt: rf.updated_at || new Date().toISOString()
+        });
+        changed = true;
+      }
+    });
+
+    const memoMap = new Map();
+    state.memos.forEach((m) => memoMap.set(m.id.toLowerCase(), m));
+    const activelyTypingSelected = (Date.now() - state.lastTypingAt < 2500) ? state.selectedMemoId : null;
+
+    (remoteMemos || []).forEach((rm) => {
+      if (!rm || !rm.id) return;
+      const id = String(rm.id).toLowerCase();
+      if (state.sync.dirtyMemos[id] || state.sync.deletedMemos[id]) return;
+      if (activelyTypingSelected && activelyTypingSelected.toLowerCase() === id) return;
+
+      const remoteTime = Date.parse(rm.updated_at || '') || 0;
+      const existing = memoMap.get(id);
+      const localTime = existing ? (Date.parse(existing.updatedAt || '') || 0) : -1;
+
+      if (rm.deleted_at) {
+        if (existing && remoteTime >= localTime) {
+          memoMap.delete(id);
+          if (state.selectedMemoId && state.selectedMemoId.toLowerCase() === id) {
+            state.selectedMemoId = null;
+          }
+          changed = true;
+        }
+        return;
+      }
+
+      if (!existing || remoteTime > localTime) {
+        memoMap.set(id, {
+          id: id,
+          title: rm.title || '',
+          content: rm.content || '',
+          folderId: rm.folder_id ? String(rm.folder_id).toLowerCase() : null,
+          theme: rm.theme || 'yellow',
+          isStarred: Boolean(rm.is_starred),
+          isTrashed: Boolean(rm.is_trashed),
+          fontSize: typeof rm.font_size === 'number' ? rm.font_size : 14.0,
+          kind: rm.kind || 'note',
+          linkedMemoId: rm.linked_memo_id ? String(rm.linked_memo_id).toLowerCase() : null,
+          mindMapData: rm.mind_map_json || null,
+          slideDeckData: rm.slide_deck_json || null,
+          createdAt: rm.created_at || new Date().toISOString(),
+          updatedAt: rm.updated_at || new Date().toISOString()
+        });
+        changed = true;
+      }
+    });
+
+    if (changed) {
+      state.folders = Array.from(folderMap.values());
+      state.memos = Array.from(memoMap.values());
+      if (!state.selectedMemoId && window.innerWidth >= 820) {
+        const first = getFilteredMemos()[0];
+        if (first) state.selectedMemoId = first.id;
+      }
+    }
+    return changed;
+  }
+
+  function updateSyncIndicators(status, text) {
+    state.sync.status = status;
+    state.sync.statusText = text;
+    const dotClass = status === 'synced' ? 'green' : (status === 'syncing' ? 'blue' : (status === 'error' ? 'orange' : 'gray'));
+
+    const topDot = document.getElementById('top-sync-dot');
+    const topTxt = document.getElementById('top-sync-text');
+    const drwDot = document.getElementById('drawer-sync-dot');
+    const drwTxt = document.getElementById('drawer-sync-label');
+
+    if (topDot) topDot.className = 'sync-dot ' + dotClass;
+    if (topTxt) topTxt.textContent = text;
+    if (drwDot) drwDot.className = 'sync-dot ' + dotClass;
+    if (drwTxt) drwTxt.textContent = status === 'synced' ? '실시간 동기화 연결됨' : text;
+  }
+
+  // --- Folder & Memo Helpers ---
+  function getFolder(id) {
+    if (!id) return null;
+    return state.folders.find((f) => f.id.toLowerCase() === id.toLowerCase()) || null;
+  }
+
+  function compareSiblingFolders(a, b) {
+    if (typeof a.sortOrder === 'number' && typeof b.sortOrder === 'number' && a.sortOrder !== b.sortOrder) {
+      return a.sortOrder - b.sortOrder;
+    }
+    if (typeof a.sortOrder === 'number' && typeof b.sortOrder !== 'number') return -1;
+    if (typeof a.sortOrder !== 'number' && typeof b.sortOrder === 'number') return 1;
+    return (a.name || '').localeCompare(b.name || '', 'ko');
+  }
+
+  function getChildFolders(parentId) {
+    return state.folders
+      .filter((f) => (parentId ? (f.parentId && f.parentId.toLowerCase() === parentId.toLowerCase()) : !f.parentId))
+      .sort(compareSiblingFolders);
+  }
+
+  function getAllDescendantFolderIds(rootId) {
+    const result = new Set([rootId.toLowerCase()]);
+    const queue = [rootId.toLowerCase()];
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      state.folders.forEach((f) => {
+        if (f.parentId && f.parentId.toLowerCase() === cur && !result.has(f.id.toLowerCase())) {
+          result.add(f.id.toLowerCase());
+          queue.push(f.id.toLowerCase());
+        }
+      });
+    }
+    return result;
+  }
+
+  function getFolderBreadcrumb(folderId) {
+    if (!folderId) return '미분류';
+    const names = [];
+    const visited = new Set();
+    let cur = folderId;
+    while (cur && !visited.has(cur.toLowerCase())) {
+      visited.add(cur.toLowerCase());
+      const f = getFolder(cur);
+      if (!f) break;
+      names.unshift(f.name);
+      cur = f.parentId;
+    }
+    return names.length ? names.join(' / ') : '미분류';
+  }
+
+  function flattenFolders(parentId, depth, list) {
+    const out = list || [];
+    const d = depth || 0;
+    getChildFolders(parentId).forEach((f) => {
+      out.push({ folder: f, depth: d, path: getFolderBreadcrumb(f.id) });
+      flattenFolders(f.id, d + 1, out);
+    });
+    return out;
+  }
+
+  function stripMarkdownForPreview(line) {
+    let s = (line || '').trim();
+    if (!s || s.startsWith('```') || s.startsWith('~~~')) return '';
+    if (/^[-*_]{3,}$/.test(s.replace(/\s+/g, ''))) return '';
+    s = s.replace(/^#{1,6}\s+/, '');
+    s = s.replace(/^>+\s*/, '');
+    s = s.replace(/^([-*+•])\s+\[[xX ]\]\s+/, '');
+    s = s.replace(/^([-*+•]|\d+\.)\s+/, '');
+    s = s.replace(/\*\*\*|\*\*|~~|`/g, '');
+    return s.trim();
+  }
+
+  function getDisplayTitle(memo) {
+    const t = (memo.title || '').trim();
+    if (t) return t;
+    const lines = (memo.content || '').split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const cleaned = stripMarkdownForPreview(lines[i]);
+      if (cleaned) return cleaned;
+    }
+    return '제목 없는 메모';
+  }
+
+  function getPreviewSnippet(memo) {
+    const lines = (memo.content || '')
+      .split(/\r?\n/)
+      .map(stripMarkdownForPreview)
+      .filter(Boolean);
+    if (!lines.length) return '내용 없음';
+    const hasTitle = Boolean((memo.title || '').trim());
+    if (!hasTitle && lines.length > 1) {
+      return lines.slice(1, 4).join(' ');
+    }
+    return lines.slice(0, 3).join(' ');
+  }
+
+  function getMemoCountForFilter(filter) {
+    const active = state.memos.filter((m) => !m.isTrashed);
+    if (filter === 'all') return active.length;
+    if (filter === 'starred') return active.filter((m) => m.isStarred).length;
+    if (filter === 'uncategorized') return active.filter((m) => !m.folderId).length;
+    if (filter === 'trash') return state.memos.filter((m) => m.isTrashed).length;
+    if (filter.startsWith('folder:')) {
+      const fid = filter.slice(7);
+      const valid = getAllDescendantFolderIds(fid);
+      return active.filter((m) => m.folderId && valid.has(m.folderId.toLowerCase())).length;
+    }
+    return 0;
+  }
+
+  function getFilteredMemos() {
+    let list = [];
+    if (state.selectedFilter === 'trash') {
+      list = state.memos.filter((m) => m.isTrashed);
+    } else {
+      const active = state.memos.filter((m) => !m.isTrashed);
+      if (state.selectedFilter === 'all') list = active;
+      else if (state.selectedFilter === 'starred') list = active.filter((m) => m.isStarred);
+      else if (state.selectedFilter === 'uncategorized') list = active.filter((m) => !m.folderId);
+      else if (state.selectedFilter.startsWith('folder:')) {
+        const fid = state.selectedFilter.slice(7);
+        const valid = getAllDescendantFolderIds(fid);
+        list = active.filter((m) => m.folderId && valid.has(m.folderId.toLowerCase()));
+      } else {
+        list = active;
+      }
+    }
+
+    const q = (state.searchQuery || '').trim().toLowerCase();
+    if (q) {
+      list = list.filter((m) =>
+        (m.title || '').toLowerCase().includes(q) ||
+        (m.content || '').toLowerCase().includes(q) ||
+        getFolderBreadcrumb(m.folderId).toLowerCase().includes(q)
+      );
+    }
+
+    const sortMode = SORT_MODES[state.sortIndex].id;
+    return list.slice().sort((a, b) => {
+      if (Boolean(a.isStarred) !== Boolean(b.isStarred)) {
+        return a.isStarred ? -1 : 1;
+      }
+      if (sortMode === 'updatedAsc') {
+        return (Date.parse(a.updatedAt) || 0) - (Date.parse(b.updatedAt) || 0);
+      }
+      if (sortMode === 'createdDesc') {
+        return (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0);
+      }
+      if (sortMode === 'titleAsc') {
+        return getDisplayTitle(a).localeCompare(getDisplayTitle(b), 'ko');
+      }
+      return (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0);
+    });
+  }
+
+  function getThemeColor(themeId) {
+    const found = THEMES.find((t) => t.id === themeId);
+    return found ? found.color : '#f2c42e';
+  }
+
+  function formatShortDate(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' +
+      String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+
+  // --- Korean-Safe Markdown Parser & Renderer (Matches Mac GDMemo v2.9+) ---
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderInlineMarkdown(text) {
+    let escaped = escapeHtml(text);
+    const codeTokens = [];
+    // Protect inline code spans first
+    escaped = escaped.replace(/`([^`]+)`/g, (_, codeBody) => {
+      const idx = codeTokens.length;
+      codeTokens.push('<code class="md-inline-code">' + codeBody + '</code>');
+      return '\u0000CODE' + idx + '\u0000';
+    });
+
+    // Bold+Italic, Bold (works seamlessly even before Korean particles like **상품**은), Strikethrough, Italic
+    escaped = escaped.replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>');
+    escaped = escaped.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    escaped = escaped.replace(/~~(.+?)~~/g, '<del>$1</del>');
+    escaped = escaped.replace(/(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g, '$1<em>$2</em>');
+
+    escaped = escaped.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeTokens[Number(idx)] || '');
+    return escaped;
+  }
+
+  function renderMarkdownInto(container, content, isTrashed, memoId) {
+    container.innerHTML = '';
+    const raw = (content || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    if (!raw.trim()) {
+      const emptyP = document.createElement('p');
+      emptyP.style.color = 'var(--text-muted)';
+      emptyP.textContent = '내용이 비어 있습니다. 상단 [원문·편집]을 눌러 작성해 보세요.';
+      container.appendChild(emptyP);
+      return;
+    }
+
+    const lines = raw.split('\n');
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      // Blank line
+      if (!trimmed) {
+        i++;
+        continue;
+      }
+
+      // 1. Fenced Code / Script Block (```text ... ```)
+      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+        const fence = trimmed.slice(0, 3);
+        const lang = trimmed.slice(3).trim();
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith(fence)) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) i++; // skip closing fence
+
+        const codeText = codeLines.join('\n');
+        const card = document.createElement('div');
+        card.className = 'md-code-card';
+
+        const header = document.createElement('div');
+        header.className = 'md-code-header';
+        const titleSpan = document.createElement('span');
+        titleSpan.textContent = (!lang || lang.toLowerCase() === 'text' || lang.toLowerCase() === 'txt')
+          ? '대본 / 텍스트 블록'
+          : lang.toUpperCase();
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'md-copy-btn';
+        copyBtn.textContent = '복사';
+        copyBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          copyTextToClipboard(codeText, () => {
+            copyBtn.textContent = '✓ 복사됨';
+            setTimeout(() => { copyBtn.textContent = '복사'; }, 1400);
+          });
+        });
+
+        header.appendChild(titleSpan);
+        header.appendChild(copyBtn);
+
+        const pre = document.createElement('pre');
+        pre.className = 'md-code-pre';
+        pre.textContent = codeText;
+
+        card.appendChild(header);
+        card.appendChild(pre);
+        container.appendChild(card);
+        continue;
+      }
+
+      // 2. Horizontal Rule
+      const compact = trimmed.replace(/\s+/g, '');
+      if (compact.length >= 3 && (/^[-]+$/.test(compact) || /^[*]+$/.test(compact) || /^[_]+$/.test(compact))) {
+        const hr = document.createElement('hr');
+        hr.className = 'md-divider';
+        container.appendChild(hr);
+        i++;
+        continue;
+      }
+
+      // 3. Heading (# ~ ######)
+      const hMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
+      if (hMatch) {
+        const level = Math.min(4, hMatch[1].length);
+        const hEl = document.createElement('h' + level);
+        hEl.innerHTML = renderInlineMarkdown(hMatch[2]);
+        container.appendChild(hEl);
+        i++;
+        continue;
+      }
+
+      // 4. Pipe Table
+      if (trimmed.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
+        const parseRow = (r) => {
+          let s = r.trim();
+          if (s.startsWith('|')) s = s.slice(1);
+          if (s.endsWith('|')) s = s.slice(0, -1);
+          return s.split('|').map((c) => c.trim());
+        };
+        const headers = parseRow(lines[i]);
+        i += 2; // skip header + separator
+        const rows = [];
+        while (i < lines.length && lines[i].trim().includes('|') && lines[i].trim() !== '') {
+          rows.push(parseRow(lines[i]));
+          i++;
+        }
+
+        const wrap = document.createElement('div');
+        wrap.className = 'md-table-wrap';
+        const tbl = document.createElement('table');
+        tbl.className = 'md-table';
+        const thead = document.createElement('thead');
+        const trH = document.createElement('tr');
+        headers.forEach((h) => {
+          const th = document.createElement('th');
+          th.innerHTML = renderInlineMarkdown(h);
+          trH.appendChild(th);
+        });
+        thead.appendChild(trH);
+        tbl.appendChild(thead);
+
+        const tbody = document.createElement('tbody');
+        rows.forEach((r) => {
+          const tr = document.createElement('tr');
+          headers.forEach((_, colIdx) => {
+            const td = document.createElement('td');
+            td.innerHTML = renderInlineMarkdown(r[colIdx] || '');
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+        tbl.appendChild(tbody);
+        wrap.appendChild(tbl);
+        container.appendChild(wrap);
+        continue;
+      }
+
+      // 5. Blockquote
+      if (trimmed.startsWith('>')) {
+        const qLines = [];
+        while (i < lines.length && lines[i].trim().startsWith('>')) {
+          qLines.push(lines[i].trim().replace(/^>+\s?/, ''));
+          i++;
+        }
+        const bq = document.createElement('div');
+        bq.className = 'md-blockquote';
+        bq.innerHTML = qLines.map(renderInlineMarkdown).join('<br/>');
+        container.appendChild(bq);
+        continue;
+      }
+
+      // 6. Task Checkbox Item (- [ ] / - [x])
+      const taskMatch = line.match(/^(\s*)([-*+•])\s+\[([ xX])\]\s+(.*)$/);
+      if (taskMatch) {
+        const lineIndex = i;
+        const indentSpaces = taskMatch[1].replace(/\t/g, '  ').length;
+        const depth = Math.min(5, Math.floor(indentSpaces / 2));
+        const checked = taskMatch[3].toLowerCase() === 'x';
+        const bodyText = taskMatch[4];
+
+        const row = document.createElement('div');
+        row.className = 'md-task-row';
+        if (depth > 0) row.style.paddingLeft = (depth * 18) + 'px';
+
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'md-task-checkbox';
+        cb.checked = checked;
+        cb.disabled = Boolean(isTrashed);
+        cb.addEventListener('change', (e) => {
+          e.stopPropagation();
+          toggleTaskLine(memoId, lineIndex);
+        });
+
+        const span = document.createElement('span');
+        span.className = 'md-task-text' + (checked ? ' checked' : '');
+        span.innerHTML = renderInlineMarkdown(bodyText);
+
+        row.appendChild(cb);
+        row.appendChild(span);
+        container.appendChild(row);
+        i++;
+        continue;
+      }
+
+      // 7. Bullet or Ordered List Item
+      const bulletMatch = line.match(/^(\s*)([-*+•]|\d+\.)\s+(.+)$/);
+      if (bulletMatch) {
+        const indentSpaces = bulletMatch[1].replace(/\t/g, '  ').length;
+        const depth = Math.min(5, Math.floor(indentSpaces / 2));
+        const rawMarker = bulletMatch[2];
+        const isNumbered = /^\d+\.$/.test(rawMarker);
+
+        const row = document.createElement('div');
+        row.className = 'md-list-row';
+        if (depth > 0) row.style.paddingLeft = (depth * 18) + 'px';
+
+        const marker = document.createElement('span');
+        marker.className = 'md-bullet-marker';
+        marker.textContent = isNumbered ? rawMarker : (depth === 0 ? '•' : (depth === 1 ? '◦' : '▪'));
+
+        const body = document.createElement('div');
+        body.style.flex = '1';
+        body.innerHTML = renderInlineMarkdown(bulletMatch[3]);
+
+        row.appendChild(marker);
+        row.appendChild(body);
+        container.appendChild(row);
+        i++;
+        continue;
+      }
+
+      // 8. Standard Paragraph
+      const p = document.createElement('p');
+      p.innerHTML = renderInlineMarkdown(line);
+      container.appendChild(p);
+      i++;
+    }
+  }
+
+  function toggleTaskLine(memoId, lineIndex) {
+    const memo = state.memos.find((m) => m.id === memoId);
+    if (!memo || memo.isTrashed) return;
+    const lines = (memo.content || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    if (lineIndex < 0 || lineIndex >= lines.length) return;
+
+    const cur = lines[lineIndex];
+    const updated = cur.replace(/\[([ xX])\]/, (_, ch) => (ch.toLowerCase() === 'x' ? '[ ]' : '[x]'));
+    if (updated === cur) return;
+    lines[lineIndex] = updated;
+    memo.content = lines.join('\n');
+    memo.updatedAt = new Date().toISOString();
+    schedulePersistAndSync([], [memo.id]);
+    renderDetailPane(true);
+    renderMemoList();
+  }
+
+  // --- Mutations ---
+  function createNewMemo() {
+    let folderId = null;
+    if (state.selectedFilter.startsWith('folder:')) {
+      folderId = state.selectedFilter.slice(7);
+    }
+    const now = new Date().toISOString();
+    const memo = {
+      id: newUUID(),
+      title: '',
+      content: '',
+      folderId: folderId,
+      theme: 'yellow',
+      isStarred: state.selectedFilter === 'starred',
+      isTrashed: false,
+      fontSize: 15.0,
+      kind: 'note',
+      linkedMemoId: null,
+      mindMapData: null,
+      slideDeckData: null,
+      createdAt: now,
+      updatedAt: now
+    };
+    state.memos.unshift(memo);
+    if (state.selectedFilter === 'trash') {
+      state.selectedFilter = folderId ? ('folder:' + folderId) : 'all';
+    }
+    state.selectedMemoId = memo.id;
+    state.activeRawMemoId = memo.id;
+    state.mobileView = 'detail';
+    schedulePersistAndSync([], [memo.id]);
+    renderAll(false);
+    setTimeout(() => {
+      const titleInput = document.getElementById('memo-title-input');
+      if (titleInput) titleInput.focus();
+    }, 60);
+  }
+
+  function createFolderPrompt(parentId) {
+    const label = parentId ? '하위 폴더 이름을 입력하세요:' : '새 폴더 이름을 입력하세요:';
+    const name = window.prompt(label, '새 폴더');
+    if (!name || !name.trim()) return;
+    const now = new Date().toISOString();
+    const siblings = getChildFolders(parentId);
+    const folder = {
+      id: newUUID(),
+      name: name.trim(),
+      parentId: parentId || null,
+      sortOrder: siblings.length * 10,
+      createdAt: now,
+      updatedAt: now
+    };
+    state.folders.push(folder);
+    if (parentId) state.expandedFolders[parentId] = true;
+    state.selectedFilter = 'folder:' + folder.id;
+    schedulePersistAndSync([folder.id], []);
+    renderAll(false);
+    showToast('📁 "' + folder.name + '" 폴더가 생성되었습니다.');
+  }
+
+  function renameFolderPrompt(folder) {
+    const next = window.prompt('변경할 폴더 이름을 입력하세요:', folder.name);
+    if (!next || !next.trim() || next.trim() === folder.name) return;
+    folder.name = next.trim();
+    folder.updatedAt = new Date().toISOString();
+    schedulePersistAndSync([folder.id], []);
+    renderAll(true);
+  }
+
+  function deleteFolderWithMemosToTrash(folder) {
+    const allIds = getAllDescendantFolderIds(folder.id);
+    const now = new Date().toISOString();
+    const touchedMemos = [];
+
+    state.memos.forEach((m) => {
+      if (m.folderId && allIds.has(m.folderId.toLowerCase())) {
+        m.folderId = null;
+        m.isTrashed = true;
+        m.updatedAt = now;
+        touchedMemos.push(m.id);
+      }
+    });
+
+    allIds.forEach((fid) => {
+      delete state.sync.dirtyFolders[fid];
+      state.sync.deletedFolders[fid] = now;
+    });
+    state.folders = state.folders.filter((f) => !allIds.has(f.id.toLowerCase()));
+    if (state.selectedFilter.startsWith('folder:') && allIds.has(state.selectedFilter.slice(7).toLowerCase())) {
+      state.selectedFilter = 'all';
+    }
+    schedulePersistAndSync([], touchedMemos);
+    renderAll(false);
+    showToast('폴더를 삭제하고 내부 메모는 휴지통으로 이동했습니다.');
+  }
+
+  function permanentDeleteMemo(memoId) {
+    const id = memoId.toLowerCase();
+    const now = new Date().toISOString();
+    state.memos = state.memos.filter((m) => m.id.toLowerCase() !== id);
+    delete state.sync.dirtyMemos[id];
+    state.sync.deletedMemos[id] = now;
+    if (state.selectedMemoId && state.selectedMemoId.toLowerCase() === id) {
+      state.selectedMemoId = null;
+      state.mobileView = 'list';
+    }
+    persistDataNow();
+    persistSyncNow();
+    if (isSyncConfigured()) syncWithSupabase(false);
+    renderAll(false);
+    showToast('영구 삭제되었습니다.');
+  }
+
+  // --- Rendering ---
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', state.theme);
+    const meta = document.getElementById('meta-theme-color');
+    if (meta) meta.setAttribute('content', state.theme === 'dark' ? '#0f1117' : '#ffffff');
+    const lbl = document.getElementById('theme-toggle-label');
+    if (lbl) lbl.textContent = state.theme === 'dark' ? '☀️ 밝게' : '🌙 다크';
+  }
+
+  function renderSidebar() {
+    const smartEl = document.getElementById('smart-filters');
+    smartEl.innerHTML = '';
+    const smartItems = [
+      { id: 'all', icon: '📥', title: '전체 메모' },
+      { id: 'starred', icon: '⭐', title: '중요 메모' },
+      { id: 'uncategorized', icon: '📄', title: '미분류' },
+      { id: 'trash', icon: '🗑️', title: '휴지통' }
+    ];
+
+    smartItems.forEach((item) => {
+      const row = document.createElement('div');
+      row.className = 'nav-row' + (state.selectedFilter === item.id ? ' active' : '');
+      const count = getMemoCountForFilter(item.id);
+      row.innerHTML =
+        '<span>' + item.icon + '</span>' +
+        '<span class="nav-title">' + escapeHtml(item.title) + '</span>' +
+        (count > 0 ? '<span class="nav-count">' + count + '</span>' : '');
+      row.addEventListener('click', () => {
+        state.selectedFilter = item.id;
+        state.mobileView = 'list';
+        closeDrawer();
+        renderAll(false);
+      });
+      smartEl.appendChild(row);
+    });
+
+    const treeEl = document.getElementById('folder-tree');
+    treeEl.innerHTML = '';
+    const roots = getChildFolders(null);
+    if (!roots.length) {
+      const hint = document.createElement('div');
+      hint.style.fontSize = '12px';
+      hint.style.color = 'var(--text-muted)';
+      hint.style.padding = '8px 10px';
+      hint.textContent = '폴더가 없습니다. [+ 새 폴더]를 눌러 추가하세요.';
+      treeEl.appendChild(hint);
+    } else {
+      const renderNode = (folder, depth) => {
+        const children = getChildFolders(folder.id);
+        const isExpanded = state.expandedFolders[folder.id] !== false;
+        const filterKey = 'folder:' + folder.id;
+        const isActive = state.selectedFilter === filterKey;
+
+        const row = document.createElement('div');
+        row.className = 'nav-row' + (isActive ? ' active' : '');
+        row.style.paddingLeft = (10 + depth * 14) + 'px';
+
+        const chev = document.createElement('button');
+        chev.type = 'button';
+        chev.className = 'folder-chevron';
+        chev.textContent = children.length ? (isExpanded ? '▾' : '▸') : '';
+        chev.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!children.length) return;
+          state.expandedFolders[folder.id] = !isExpanded;
+          persistUINow();
+          renderSidebar();
+        });
+
+        const iconSpan = document.createElement('span');
+        iconSpan.textContent = '📁';
+
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'nav-title';
+        titleSpan.textContent = folder.name;
+
+        const count = getMemoCountForFilter(filterKey);
+        row.appendChild(chev);
+        row.appendChild(iconSpan);
+        row.appendChild(titleSpan);
+        if (count > 0) {
+          const cnt = document.createElement('span');
+          cnt.className = 'nav-count';
+          cnt.textContent = String(count);
+          row.appendChild(cnt);
+        }
+
+        const moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'folder-more-btn';
+        moreBtn.textContent = '⋯';
+        moreBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openFolderManageSheet(folder);
+        });
+        row.appendChild(moreBtn);
+
+        row.addEventListener('click', () => {
+          state.selectedFilter = filterKey;
+          state.mobileView = 'list';
+          closeDrawer();
+          renderAll(false);
+        });
+
+        treeEl.appendChild(row);
+        if (children.length && isExpanded) {
+          children.forEach((child) => renderNode(child, depth + 1));
+        }
+      };
+
+      roots.forEach((f) => renderNode(f, 0));
+    }
+  }
+
+  function renderMemoList() {
+    const titleEl = document.getElementById('current-filter-title');
+    const breadEl = document.getElementById('current-folder-breadcrumb');
+    const subBar = document.getElementById('subfolder-bar');
+    subBar.innerHTML = '';
+    subBar.classList.add('hidden');
+    breadEl.classList.add('hidden');
+
+    if (state.selectedFilter === 'all') titleEl.textContent = '전체 메모';
+    else if (state.selectedFilter === 'starred') titleEl.textContent = '중요 메모';
+    else if (state.selectedFilter === 'uncategorized') titleEl.textContent = '미분류 메모';
+    else if (state.selectedFilter === 'trash') titleEl.textContent = '휴지통';
+    else if (state.selectedFilter.startsWith('folder:')) {
+      const fid = state.selectedFilter.slice(7);
+      const folder = getFolder(fid);
+      titleEl.textContent = folder ? folder.name : '폴더';
+      if (folder && folder.parentId) {
+        breadEl.textContent = getFolderBreadcrumb(folder.id);
+        breadEl.classList.remove('hidden');
+      }
+      const kids = getChildFolders(fid);
+      if (kids.length > 0) {
+        subBar.classList.remove('hidden');
+        kids.forEach((sub) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'subfolder-pill';
+          btn.textContent = '📁 ' + sub.name;
+          btn.addEventListener('click', () => {
+            state.selectedFilter = 'folder:' + sub.id;
+            renderAll(false);
+          });
+          subBar.appendChild(btn);
+        });
+      }
+    }
+
+    // Quick filter chips
+    const chipsWrap = document.getElementById('quick-filter-chips');
+    chipsWrap.innerHTML = '';
+    const chips = [
+      { id: 'all', label: '전체' },
+      { id: 'starred', label: '★ 중요' },
+      { id: 'uncategorized', label: '미분류' },
+      { id: 'trash', label: '휴지통' }
+    ];
+    chips.forEach((c) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'filter-chip' + (state.selectedFilter === c.id ? ' active' : '');
+      btn.textContent = c.label;
+      btn.addEventListener('click', () => {
+        state.selectedFilter = c.id;
+        renderAll(false);
+      });
+      chipsWrap.appendChild(btn);
+    });
+
+    const sortBtn = document.getElementById('btn-cycle-sort');
+    sortBtn.textContent = SORT_MODES[state.sortIndex].label;
+
+    const listEl = document.getElementById('memo-list-container');
+    listEl.innerHTML = '';
+    const memos = getFilteredMemos();
+
+    if (!memos.length) {
+      const empty = document.createElement('div');
+      empty.className = 'detail-empty-state';
+      empty.innerHTML =
+        '<div class="empty-icon">' + (state.selectedFilter === 'trash' ? '🗑️' : '✨') + '</div>' +
+        '<div class="empty-title">' + (state.searchQuery ? '검색 결과가 없습니다' : '메모가 없습니다') + '</div>' +
+        '<div class="empty-sub">' +
+        (isSyncConfigured()
+          ? '우측 하단 [＋ 새 메모] 버튼으로 작성하면 Mac에도 실시간 반영됩니다.'
+          : '상단 [연결 필요] 버튼을 누르거나 Mac GDMemo의 QR 코드를 스캔하면 맥 메모가 즉시 동기화됩니다.') +
+        '</div>';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    memos.forEach((memo) => {
+      const card = document.createElement('div');
+      card.className = 'memo-card' + (state.selectedMemoId === memo.id ? ' selected' : '');
+
+      const bar = document.createElement('div');
+      bar.className = 'memo-theme-bar';
+      bar.style.background = getThemeColor(memo.theme);
+
+      const body = document.createElement('div');
+      body.className = 'memo-card-body';
+
+      const titleRow = document.createElement('div');
+      titleRow.className = 'memo-card-title-row';
+
+      if (memo.isStarred) {
+        const star = document.createElement('span');
+        star.className = 'memo-star-icon';
+        star.textContent = '★';
+        titleRow.appendChild(star);
+      }
+
+      if (memo.kind && KIND_BADGES[memo.kind]) {
+        const badge = document.createElement('span');
+        badge.className = 'kind-badge ' + memo.kind;
+        badge.textContent = KIND_BADGES[memo.kind];
+        titleRow.appendChild(badge);
+      }
+
+      const title = document.createElement('div');
+      title.className = 'memo-card-title';
+      title.textContent = getDisplayTitle(memo);
+      titleRow.appendChild(title);
+
+      const snippet = document.createElement('div');
+      snippet.className = 'memo-card-snippet';
+      snippet.textContent = getPreviewSnippet(memo);
+
+      const meta = document.createElement('div');
+      meta.className = 'memo-card-meta';
+      meta.innerHTML =
+        '<span class="memo-card-folder">📁 ' + escapeHtml(getFolderBreadcrumb(memo.folderId)) + '</span>' +
+        '<span>' + escapeHtml(formatShortDate(memo.updatedAt)) + '</span>';
+
+      body.appendChild(titleRow);
+      body.appendChild(snippet);
+      body.appendChild(meta);
+
+      card.appendChild(bar);
+      card.appendChild(body);
+
+      card.addEventListener('click', () => {
+        if (state.selectedMemoId !== memo.id) {
+          state.activeRawMemoId = null;
+        }
+        state.selectedMemoId = memo.id;
+        state.mobileView = 'detail';
+        renderAll(false);
+      });
+
+      listEl.appendChild(card);
+    });
+  }
+
+  function isShowingMarkdownFor(memo) {
+    if (!memo) return true;
+    if (state.displayMode === 'raw') return false;
+    if (state.activeRawMemoId === memo.id) return false;
+    return Boolean((memo.content || '').trim());
+  }
+
+  function renderDetailPane(preserveActiveInput) {
+    const detailPane = document.getElementById('detail-pane');
+    const listPane = document.getElementById('list-pane');
+    const isMobile = window.innerWidth < 820;
+
+    if (isMobile) {
+      if (state.mobileView === 'detail' && state.selectedMemoId) {
+        detailPane.classList.remove('mobile-hidden');
+        listPane.classList.add('mobile-hidden');
+      } else {
+        detailPane.classList.add('mobile-hidden');
+        listPane.classList.remove('mobile-hidden');
+      }
+    } else {
+      detailPane.classList.remove('mobile-hidden');
+      listPane.classList.remove('mobile-hidden');
+    }
+
+    const memo = state.memos.find((m) => m.id === state.selectedMemoId) || null;
+    const emptyState = document.getElementById('detail-empty-state');
+    const workspace = document.getElementById('detail-workspace');
+    const metaBar = document.getElementById('detail-meta-bar');
+    const trashBanner = document.getElementById('trash-banner');
+
+    if (!memo) {
+      emptyState.classList.remove('hidden');
+      workspace.classList.add('hidden');
+      metaBar.classList.add('hidden');
+      trashBanner.classList.add('hidden');
+      return;
+    }
+
+    emptyState.classList.add('hidden');
+    workspace.classList.remove('hidden');
+    metaBar.classList.remove('hidden');
+
+    if (memo.isTrashed) trashBanner.classList.remove('hidden');
+    else trashBanner.classList.add('hidden');
+
+    document.getElementById('detail-theme-accent').style.background = getThemeColor(memo.theme);
+    document.getElementById('detail-folder-label').textContent = getFolderBreadcrumb(memo.folderId);
+
+    const starBtn = document.getElementById('btn-toggle-star');
+    starBtn.textContent = memo.isStarred ? '★' : '☆';
+    starBtn.style.color = memo.isStarred ? '#eab308' : 'inherit';
+
+    // Theme dots
+    const dotsWrap = document.getElementById('theme-dots-bar');
+    dotsWrap.innerHTML = '';
+    THEMES.forEach((t) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'theme-dot-btn' + (memo.theme === t.id ? ' active' : '');
+      b.style.background = t.color;
+      b.title = t.label;
+      b.addEventListener('click', () => {
+        if (memo.isTrashed) return;
+        memo.theme = t.id;
+        memo.updatedAt = new Date().toISOString();
+        schedulePersistAndSync([], [memo.id]);
+        renderDetailPane(true);
+        renderMemoList();
+      });
+      dotsWrap.appendChild(b);
+    });
+
+    const showingMd = isShowingMarkdownFor(memo);
+    const btnMd = document.getElementById('btn-mode-markdown');
+    const btnRaw = document.getElementById('btn-mode-raw');
+    btnMd.classList.toggle('active', showingMd);
+    btnRaw.classList.toggle('active', !showingMd);
+
+    const titleInput = document.getElementById('memo-title-input');
+    const hasExplicitTitle = Boolean((memo.title || '').trim());
+    const startsWithH1 = (memo.content || '').trim().startsWith('# ');
+
+    if (showingMd && !hasExplicitTitle && startsWithH1) {
+      titleInput.classList.add('hidden');
+    } else {
+      titleInput.classList.remove('hidden');
+      if (!preserveActiveInput || document.activeElement !== titleInput) {
+        titleInput.value = memo.title || '';
+      }
+      titleInput.disabled = Boolean(memo.isTrashed);
+    }
+
+    const mdView = document.getElementById('markdown-render-view');
+    const rawWrap = document.getElementById('raw-editor-wrap');
+    const textarea = document.getElementById('memo-content-textarea');
+
+    if (showingMd) {
+      mdView.classList.remove('hidden');
+      rawWrap.classList.add('hidden');
+      renderMarkdownInto(mdView, memo.content, memo.isTrashed, memo.id);
+    } else {
+      mdView.classList.add('hidden');
+      rawWrap.classList.remove('hidden');
+      textarea.disabled = Boolean(memo.isTrashed);
+      if (!preserveActiveInput || document.activeElement !== textarea) {
+        textarea.value = memo.content || '';
+      }
+    }
+
+    document.getElementById('memo-updated-label').textContent = '수정: ' + formatShortDate(memo.updatedAt);
+    document.getElementById('memo-char-count').textContent = (memo.content || '').length + '자';
+    document.getElementById('btn-footer-toggle-mode').textContent = showingMd ? '원문·편집으로 전환' : '마크다운 보기로 전환';
+  }
+
+  function renderAll(preserveActiveInput) {
+    applyTheme();
+    renderSidebar();
+    renderMemoList();
+    renderDetailPane(Boolean(preserveActiveInput));
+  }
+
+  // --- Bottom Sheets & Modals ---
+  function openDrawer() {
+    document.getElementById('sidebar-drawer').classList.add('open');
+    document.getElementById('drawer-backdrop').classList.remove('hidden');
+  }
+
+  function closeDrawer() {
+    document.getElementById('sidebar-drawer').classList.remove('open');
+    document.getElementById('drawer-backdrop').classList.add('hidden');
+  }
+
+  function openSheet(title, buildFn) {
+    const backdrop = document.getElementById('sheet-backdrop');
+    const body = document.getElementById('sheet-body');
+    document.getElementById('sheet-title').textContent = title;
+    body.innerHTML = '';
+    buildFn(body);
+    backdrop.classList.remove('hidden');
+  }
+
+  function closeSheet() {
+    document.getElementById('sheet-backdrop').classList.add('hidden');
+  }
+
+  function addSheetButton(container, label, rightBadge, isDanger, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sheet-item-btn' + (isDanger ? ' danger' : '');
+    btn.innerHTML = '<span>' + escapeHtml(label) + '</span>' + (rightBadge ? '<span>' + escapeHtml(rightBadge) + '</span>' : '');
+    btn.addEventListener('click', () => {
+      closeSheet();
+      onClick();
+    });
+    container.appendChild(btn);
+  }
+
+  function openFolderPickerSheet(memo) {
+    if (!memo) return;
+    openSheet('📁 폴더 이동', (body) => {
+      addSheetButton(body, '📄 미분류', !memo.folderId ? '✓ 현재' : '', false, () => {
+        memo.folderId = null;
+        memo.isTrashed = false;
+        memo.updatedAt = new Date().toISOString();
+        schedulePersistAndSync([], [memo.id]);
+        renderAll(true);
+      });
+
+      flattenFolders(null, 0).forEach((item) => {
+        const prefix = item.depth > 0 ? '　'.repeat(item.depth) + '↳ ' : '';
+        const isCurrent = memo.folderId && memo.folderId.toLowerCase() === item.folder.id.toLowerCase();
+        addSheetButton(body, prefix + '📁 ' + item.folder.name, isCurrent ? '✓ 현재' : '', false, () => {
+          memo.folderId = item.folder.id;
+          memo.isTrashed = false;
+          memo.updatedAt = new Date().toISOString();
+          schedulePersistAndSync([], [memo.id]);
+          renderAll(true);
+        });
+      });
+
+      addSheetButton(body, '＋ 새 폴더 만들어 이동...', '', false, () => {
+        const name = window.prompt('새 폴더 이름:', '새 폴더');
+        if (!name || !name.trim()) return;
+        const now = new Date().toISOString();
+        const folder = {
+          id: newUUID(),
+          name: name.trim(),
+          parentId: memo.folderId || null,
+          sortOrder: getChildFolders(memo.folderId || null).length * 10,
+          createdAt: now,
+          updatedAt: now
+        };
+        state.folders.push(folder);
+        memo.folderId = folder.id;
+        memo.updatedAt = now;
+        schedulePersistAndSync([folder.id], [memo.id]);
+        renderAll(true);
+      });
+    });
+  }
+
+  function openMemoOptionsSheet(memo) {
+    if (!memo) return;
+    openSheet('메모 작업 메뉴', (body) => {
+      const showingMd = isShowingMarkdownFor(memo);
+      addSheetButton(body, showingMd ? '✏️ 원문 보기·편집 모드로 전환' : '📖 마크다운 적용 보기로 전환', '', false, () => {
+        setMemoMode(showingMd ? 'raw' : 'markdown');
+      });
+
+      addSheetButton(body, '📋 전체 본문 클립보드 복사', '', false, () => {
+        copyTextToClipboard((memo.title ? memo.title + '\n\n' : '') + (memo.content || ''), () => {
+          showToast('📋 메모 본문이 복사되었습니다.');
+        });
+      });
+
+      if (!memo.isTrashed) {
+        addSheetButton(body, '📁 다른 폴더로 이동...', getFolderBreadcrumb(memo.folderId), false, () => {
+          openFolderPickerSheet(memo);
+        });
+
+        addSheetButton(body, '📑 이 메모 복제', '', false, () => {
+          const now = new Date().toISOString();
+          const copy = Object.assign({}, memo, {
+            id: newUUID(),
+            title: memo.title ? memo.title + ' (복사본)' : '',
+            createdAt: now,
+            updatedAt: now
+          });
+          state.memos.unshift(copy);
+          state.selectedMemoId = copy.id;
+          schedulePersistAndSync([], [copy.id]);
+          renderAll(false);
+          showToast('메모가 복제되었습니다.');
+        });
+
+        addSheetButton(body, '🗑️ 휴지통으로 이동', '', true, () => {
+          memo.isTrashed = true;
+          memo.updatedAt = new Date().toISOString();
+          schedulePersistAndSync([], [memo.id]);
+          if (window.innerWidth < 820) state.mobileView = 'list';
+          renderAll(false);
+          showToast('휴지통으로 이동했습니다.');
+        });
+      } else {
+        addSheetButton(body, '↩️ 메모 복원', '', false, () => {
+          memo.isTrashed = false;
+          memo.updatedAt = new Date().toISOString();
+          schedulePersistAndSync([], [memo.id]);
+          renderAll(false);
+          showToast('메모가 복원되었습니다.');
+        });
+        addSheetButton(body, '❌ 영구 삭제 (복원 불가)', '', true, () => {
+          if (window.confirm('이 메모를 완전히 영구 삭제하시겠습니까?')) {
+            permanentDeleteMemo(memo.id);
+          }
+        });
+      }
+    });
+  }
+
+  function openFolderManageSheet(folder) {
+    openSheet('📁 "' + folder.name + '" 폴더 관리', (body) => {
+      addSheetButton(body, '＋ 안에 하위 폴더 만들기', '', false, () => {
+        createFolderPrompt(folder.id);
+      });
+      addSheetButton(body, '✏️ 폴더 이름 변경', '', false, () => {
+        renameFolderPrompt(folder);
+      });
+      addSheetButton(body, '🗑️ 폴더 삭제 (내부 메모는 휴지통 보관)', '', true, () => {
+        if (window.confirm('"' + folder.name + '" 폴더를 삭제하시겠습니까? (안의 메모는 안전하게 휴지통으로 이동합니다)')) {
+          deleteFolderWithMemosToTrash(folder);
+        }
+      });
+    });
+  }
+
+  function openSyncModal() {
+    closeDrawer();
+    document.getElementById('input-supabase-url').value = state.sync.url;
+    document.getElementById('input-supabase-key').value = state.sync.key;
+    document.getElementById('input-sync-secret').value = state.sync.secret;
+    const statusBox = document.getElementById('sync-modal-status');
+    if (state.sync.lastSyncedAt) {
+      statusBox.textContent = '최근 동기화: ' + formatShortDate(state.sync.lastSyncedAt) +
+        ' · 폴더 ' + state.folders.length + '개 / 메모 ' + state.memos.length + '개';
+    }
+    document.getElementById('sync-modal-backdrop').classList.remove('hidden');
+  }
+
+  function closeSyncModal() {
+    document.getElementById('sync-modal-backdrop').classList.add('hidden');
+  }
+
+  // --- Mode & Quick Formatting Helpers ---
+  function setMemoMode(mode) {
+    state.activeRawMemoId = null;
+    state.displayMode = mode === 'raw' ? 'raw' : 'markdown';
+    persistUINow();
+    renderDetailPane(false);
+    if (state.displayMode === 'raw') {
+      setTimeout(() => {
+        const ta = document.getElementById('memo-content-textarea');
+        if (ta && !ta.disabled) ta.focus();
+      }, 40);
+    }
+  }
+
+  function applyQuickFormat(fmt) {
+    const memo = state.memos.find((m) => m.id === state.selectedMemoId);
+    const ta = document.getElementById('memo-content-textarea');
+    if (!memo || memo.isTrashed || !ta) return;
+
+    const start = ta.selectionStart || 0;
+    const end = ta.selectionEnd || 0;
+    const val = ta.value || '';
+    const selected = val.slice(start, end);
+    let insert = '';
+    let cursorOffset = 0;
+
+    if (fmt === 'bold') {
+      insert = '**' + (selected || '굵은 텍스트') + '**';
+      cursorOffset = selected ? insert.length : 2;
+    } else if (fmt === 'code') {
+      insert = '`' + (selected || '코드') + '`';
+      cursorOffset = selected ? insert.length : 1;
+    } else if (fmt === 'fence') {
+      const prefix = (start > 0 && val[start - 1] !== '\n') ? '\n' : '';
+      insert = prefix + '```text\n' + (selected || '여기에 대본이나 코드를 입력하세요') + '\n```\n';
+      cursorOffset = prefix.length + 8;
+    } else {
+      const linePrefix = fmt === 'h2' ? '## ' : (fmt === 'task' ? '- [ ] ' : (fmt === 'bullet' ? '- ' : '> '));
+      const needsNewline = (start > 0 && val[start - 1] !== '\n') ? '\n' : '';
+      insert = needsNewline + linePrefix + selected;
+      cursorOffset = insert.length;
+    }
+
+    ta.value = val.slice(0, start) + insert + val.slice(end);
+    memo.content = ta.value;
+    memo.updatedAt = new Date().toISOString();
+    state.lastTypingAt = Date.now();
+    schedulePersistAndSync([], [memo.id]);
+
+    ta.focus();
+    const pos = start + cursorOffset;
+    ta.setSelectionRange(pos, pos);
+    document.getElementById('memo-char-count').textContent = memo.content.length + '자';
+    renderMemoList();
+  }
+
+  function copyTextToClipboard(text, onDone) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => { if (onDone) onDone(); }).catch(() => fallbackCopy(text, onDone));
+    } else {
+      fallbackCopy(text, onDone);
+    }
+  }
+
+  function fallbackCopy(text, onDone) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (_) {}
+    document.body.removeChild(ta);
+    if (onDone) onDone();
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+  }
+
+  // --- Event Wiring ---
+  function bindEvents() {
+    document.getElementById('btn-open-drawer').addEventListener('click', openDrawer);
+    document.getElementById('btn-close-drawer').addEventListener('click', closeDrawer);
+    document.getElementById('drawer-backdrop').addEventListener('click', closeDrawer);
+
+    document.getElementById('btn-new-root-folder').addEventListener('click', () => createFolderPrompt(null));
+    document.getElementById('fab-new-memo').addEventListener('click', createNewMemo);
+
+    document.getElementById('btn-toggle-theme').addEventListener('click', () => {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      persistUINow();
+      applyTheme();
+    });
+
+    const searchInput = document.getElementById('search-input');
+    const clearSearchBtn = document.getElementById('btn-clear-search');
+    searchInput.addEventListener('input', () => {
+      state.searchQuery = searchInput.value;
+      clearSearchBtn.classList.toggle('hidden', !state.searchQuery);
+      renderMemoList();
+    });
+    clearSearchBtn.addEventListener('click', () => {
+      searchInput.value = '';
+      state.searchQuery = '';
+      clearSearchBtn.classList.add('hidden');
+      renderMemoList();
+    });
+
+    document.getElementById('btn-cycle-sort').addEventListener('click', () => {
+      state.sortIndex = (state.sortIndex + 1) % SORT_MODES.length;
+      persistUINow();
+      renderMemoList();
+    });
+
+    // Detail header & navigation
+    document.getElementById('btn-back-to-list').addEventListener('click', () => {
+      state.mobileView = 'list';
+      state.activeRawMemoId = null;
+      renderAll(false);
+    });
+
+    document.getElementById('btn-mode-markdown').addEventListener('click', () => setMemoMode('markdown'));
+    document.getElementById('btn-mode-raw').addEventListener('click', () => setMemoMode('raw'));
+    document.getElementById('btn-footer-toggle-mode').addEventListener('click', () => {
+      const memo = state.memos.find((m) => m.id === state.selectedMemoId);
+      setMemoMode(isShowingMarkdownFor(memo) ? 'raw' : 'markdown');
+    });
+
+    // Double-tap on rendered markdown switches right into edit mode
+    let lastMdTap = 0;
+    document.getElementById('markdown-render-view').addEventListener('click', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON')) return;
+      const now = Date.now();
+      if (now - lastMdTap < 320) {
+        setMemoMode('raw');
+      }
+      lastMdTap = now;
+    });
+
+    document.getElementById('btn-toggle-star').addEventListener('click', () => {
+      const memo = state.memos.find((m) => m.id === state.selectedMemoId);
+      if (!memo) return;
+      memo.isStarred = !memo.isStarred;
+      memo.updatedAt = new Date().toISOString();
+      schedulePersistAndSync([], [memo.id]);
+      renderDetailPane(true);
+      renderMemoList();
+    });
+
+    document.getElementById('btn-move-folder').addEventListener('click', () => {
+      const memo = state.memos.find((m) => m.id === state.selectedMemoId);
+      openFolderPickerSheet(memo);
+    });
+
+    document.getElementById('btn-open-memo-menu').addEventListener('click', () => {
+      const memo = state.memos.find((m) => m.id === state.selectedMemoId);
+      openMemoOptionsSheet(memo);
+    });
+
+    document.getElementById('btn-restore-memo').addEventListener('click', () => {
+      const memo = state.memos.find((m) => m.id === state.selectedMemoId);
+      if (!memo) return;
+      memo.isTrashed = false;
+      memo.updatedAt = new Date().toISOString();
+      schedulePersistAndSync([], [memo.id]);
+      renderAll(false);
+    });
+
+    document.getElementById('btn-perm-delete-memo').addEventListener('click', () => {
+      const memo = state.memos.find((m) => m.id === state.selectedMemoId);
+      if (memo && window.confirm('영구 삭제하시겠습니까?')) {
+        permanentDeleteMemo(memo.id);
+      }
+    });
+
+    // Live title & textarea editing
+    const titleInput = document.getElementById('memo-title-input');
+    titleInput.addEventListener('input', () => {
+      const memo = state.memos.find((m) => m.id === state.selectedMemoId);
+      if (!memo || memo.isTrashed) return;
+      memo.title = titleInput.value;
+      memo.updatedAt = new Date().toISOString();
+      state.lastTypingAt = Date.now();
+      schedulePersistAndSync([], [memo.id]);
+      renderMemoList();
+    });
+
+    const textarea = document.getElementById('memo-content-textarea');
+    textarea.addEventListener('input', () => {
+      const memo = state.memos.find((m) => m.id === state.selectedMemoId);
+      if (!memo || memo.isTrashed) return;
+      memo.content = textarea.value;
+      memo.updatedAt = new Date().toISOString();
+      state.lastTypingAt = Date.now();
+      document.getElementById('memo-char-count').textContent = memo.content.length + '자';
+      schedulePersistAndSync([], [memo.id]);
+      renderMemoList();
+    });
+
+    document.querySelectorAll('.quick-format-bar button').forEach((btn) => {
+      btn.addEventListener('click', () => applyQuickFormat(btn.getAttribute('data-fmt')));
+    });
+
+    // Bottom sheet & Sync modal events
+    document.getElementById('btn-close-sheet').addEventListener('click', closeSheet);
+    document.getElementById('sheet-backdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'sheet-backdrop') closeSheet();
+    });
+
+    document.getElementById('btn-sync-now').addEventListener('click', () => {
+      if (isSyncConfigured()) {
+        syncWithSupabase(false);
+        openSyncModal();
+      } else {
+        openSyncModal();
+      }
+    });
+    document.getElementById('btn-open-sync-modal-drawer').addEventListener('click', openSyncModal);
+    document.getElementById('btn-close-sync-modal').addEventListener('click', closeSyncModal);
+    document.getElementById('sync-modal-backdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'sync-modal-backdrop') closeSyncModal();
+    });
+
+    document.getElementById('btn-toggle-key-vis').addEventListener('click', () => {
+      const keyInput = document.getElementById('input-supabase-key');
+      keyInput.type = keyInput.type === 'password' ? 'text' : 'password';
+    });
+
+    document.getElementById('btn-save-sync').addEventListener('click', () => {
+      const rawUrl = document.getElementById('input-supabase-url').value;
+      const rawKey = document.getElementById('input-supabase-key').value.trim();
+      const rawSecret = document.getElementById('input-sync-secret').value.trim();
+
+      if (!rawUrl.trim() || !rawKey || !rawSecret) {
+        document.getElementById('sync-modal-status').textContent = '⚠️ Project URL, API Key, 동기화 보안 키 3가지를 모두 입력해 주세요.';
+        return;
+      }
+
+      const norm = normalizeBaseURL(rawUrl);
+      const changed = (state.sync.url !== norm || state.sync.secret !== rawSecret);
+      state.sync.url = norm;
+      state.sync.key = rawKey;
+      state.sync.secret = rawSecret;
+      if (changed) {
+        state.sync.lastCursor = null;
+        state.sync.pullCounter = 0;
+        if (realtimeSocket) {
+          try { realtimeSocket.close(); } catch (_) {}
+          realtimeSocket = null;
+        }
+        state.folders.forEach((f) => { state.sync.dirtyFolders[f.id.toLowerCase()] = f.updatedAt; });
+        state.memos.forEach((m) => { state.sync.dirtyMemos[m.id.toLowerCase()] = m.updatedAt; });
+      }
+      persistSyncNow();
+      closeSyncModal();
+      syncWithSupabase(true);
+    });
+
+    document.getElementById('btn-disconnect-sync').addEventListener('click', () => {
+      if (!window.confirm('클라우드 동기화 연결을 해제하시겠습니까? (현재 기기에 저장된 메모는 그대로 유지됩니다)')) return;
+      state.sync.url = '';
+      state.sync.key = '';
+      state.sync.secret = '';
+      state.sync.lastCursor = null;
+      if (realtimeSocket) {
+        try { realtimeSocket.close(); } catch (_) {}
+        realtimeSocket = null;
+      }
+      persistSyncNow();
+      updateSyncIndicators('unconfigured', '연결 필요');
+      closeSyncModal();
+      showToast('클라우드 연결이 해제되었습니다.');
+    });
+
+    // Android Hardware Back Button friendly navigation
+    window.addEventListener('resize', () => renderDetailPane(true));
+    window.addEventListener('online', () => { if (isSyncConfigured()) syncWithSupabase(false); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && isSyncConfigured()) {
+        syncWithSupabase(false);
+      }
+    });
+
+    // PWA Install prompt (Galaxy Chrome / Samsung Internet)
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      state.deferredInstallPrompt = e;
+      document.getElementById('pwa-install-card').classList.remove('hidden');
+    });
+
+    document.getElementById('btn-install-pwa').addEventListener('click', async () => {
+      if (!state.deferredInstallPrompt) return;
+      state.deferredInstallPrompt.prompt();
+      await state.deferredInstallPrompt.userChoice;
+      state.deferredInstallPrompt = null;
+      document.getElementById('pwa-install-card').classList.add('hidden');
+    });
+  }
+
+  // --- Boot ---
+  function init() {
+    loadStateFromStorage();
+    const onboardedFromQR = checkHashOnboarding();
+    bindEvents();
+
+    if (!state.selectedMemoId && window.innerWidth >= 820) {
+      const first = getFilteredMemos()[0];
+      if (first) state.selectedMemoId = first.id;
+    }
+
+    renderAll(false);
+
+    if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    if (isSyncConfigured()) {
+      syncWithSupabase(onboardedFromQR || !state.sync.lastCursor);
+    } else {
+      updateSyncIndicators('unconfigured', '연결 필요');
+    }
+
+    clearInterval(pollIntervalId);
+    pollIntervalId = setInterval(() => {
+      if (document.visibilityState === 'visible' && isSyncConfigured()) {
+        syncWithSupabase(false);
+      }
+    }, 4500);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
