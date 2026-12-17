@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f1117" id="meta-theme-color" />
+  <meta name="color-scheme" content="only light" id="meta-color-scheme" />
+  <meta name="theme-color" content="#ffffff" id="meta-theme-color" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -50,12 +51,13 @@
       </div>
 
       <div class="drawer-footer">
+        <div class="theme-segment-pill" role="group" aria-label="화면 테마 선택">
+          <button id="btn-theme-light" type="button" class="theme-seg-option">☀️ 밝은 모드</button>
+          <button id="btn-theme-dark" type="button" class="theme-seg-option">🌙 다크 모드</button>
+        </div>
         <button id="btn-open-sync-modal-drawer" class="sync-footer-btn">
           <span id="drawer-sync-dot" class="sync-dot gray"></span>
           <span id="drawer-sync-label">클라우드 동기화 설정</span>
-        </button>
-        <button id="btn-toggle-theme" class="icon-pill-btn" title="밝은 모드 / 다크 모드 전환">
-          <span id="theme-toggle-label">🌙 다크</span>
         </button>
       </div>
     </aside>
@@ -69,6 +71,7 @@
           <h1 id="current-filter-title" class="header-title">전체 메모</h1>
         </div>
         <div class="header-actions">
+          <button id="btn-top-theme" type="button" class="top-theme-btn" title="밝은 모드 / 다크 모드 전환">☀️ 밝음</button>
           <button id="btn-sync-now" class="sync-status-pill" title="동기화 상태 및 설정">
             <span id="top-sync-dot" class="sync-dot gray"></span>
             <span id="top-sync-text">연결 필요</span>
@@ -122,13 +125,18 @@
         </div>
       </header>
 
-      <!-- Secondary Metadata Strip: Folder Pill + Color Theme Dots -->
+      <!-- Secondary Metadata Strip: Folder Pill + Create Slide Deck + Color Theme Dots -->
       <div id="detail-meta-bar" class="detail-meta-bar">
-        <button id="btn-move-folder" class="folder-picker-pill">
-          <span>📁</span>
-          <span id="detail-folder-label">미분류</span>
-          <span>▾</span>
-        </button>
+        <div class="detail-meta-left">
+          <button id="btn-move-folder" class="folder-picker-pill">
+            <span>📁</span>
+            <span id="detail-folder-label">미분류</span>
+            <span>▾</span>
+          </button>
+          <button id="btn-create-slides" type="button" class="create-slides-pill" title="이 메모로 슬라이드 덱 또는 마인드맵 만들기">
+            <span>📊 슬라이드 만들기</span>
+          </button>
+        </div>
 
         <div id="theme-dots-bar" class="theme-dots-bar"></div>
       </div>

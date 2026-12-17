@@ -1,12 +1,12 @@
 {
+  "id": "./",
   "name": "GDMemo — AI 폴더 & 마크다운 메모",
   "short_name": "GDMemo",
   "description": "Mac GDMemo와 실시간 동기화되는 갤럭시 전용 폴더형 마크다운 메모 앱",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "any",
-  "background_color": "#0f1117",
+  "background_color": "#ffffff",
   "theme_color": "#2563eb",
   "lang": "ko-KR",
   "icons": [

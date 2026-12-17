@@ -659,7 +659,11 @@
 
       const countCaptures = (d) => (d && Array.isArray(d.slides)) ? d.slides.filter((s) => Boolean(s && s.capturedImageDataURL)).length : 0;
       const hasNewCaptures = existing && countCaptures(rm.slide_deck_json) > countCaptures(existing.slideDeckData);
-      if (!existing || remoteTime > localTime || (remoteTime >= localTime && hasNewCaptures)) {
+      const getEngine = (sd, mm) => String((sd && sd.generatedEngineLabel) || (mm && mm.generatedEngineLabel) || '');
+      const prevEngine = existing ? getEngine(existing.slideDeckData, existing.mindMapData) : '';
+      const nextEngine = getEngine(rm.slide_deck_json, rm.mind_map_json);
+      const remoteCmdAdvanced = Boolean(existing && prevEngine.startsWith('REMOTE_') && nextEngine && nextEngine !== prevEngine);
+      if (!existing || remoteTime > localTime || (remoteTime >= localTime && hasNewCaptures) || remoteCmdAdvanced) {
         memoMap.set(id, {
           id: id,
           title: rm.title || '',
@@ -677,6 +681,9 @@
           updatedAt: rm.updated_at || new Date().toISOString()
         });
         changed = true;
+        if (remoteCmdAdvanced && !nextEngine.startsWith('REMOTE_')) {
+          setTimeout(() => showToast('🎉 Mac AI 제작 완료! 슬라이드/마인드맵이 업데이트되었습니다.'), 120);
+        }
       }
     });
 
@@ -1269,11 +1276,27 @@
 
   // --- Rendering ---
   function applyTheme() {
-    document.documentElement.setAttribute('data-theme', state.theme);
-    const meta = document.getElementById('meta-theme-color');
-    if (meta) meta.setAttribute('content', state.theme === 'dark' ? '#0f1117' : '#ffffff');
-    const lbl = document.getElementById('theme-toggle-label');
-    if (lbl) lbl.textContent = state.theme === 'dark' ? '☀️ 밝게' : '🌙 다크';
+    const isDark = state.theme === 'dark';
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    document.documentElement.style.colorScheme = isDark ? 'dark' : 'only light';
+    const metaScheme = document.getElementById('meta-color-scheme');
+    if (metaScheme) metaScheme.setAttribute('content', isDark ? 'dark' : 'only light');
+    const metaTheme = document.getElementById('meta-theme-color');
+    if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0f1117' : '#ffffff');
+    const btnLight = document.getElementById('btn-theme-light');
+    const btnDark = document.getElementById('btn-theme-dark');
+    if (btnLight) btnLight.classList.toggle('active', !isDark);
+    if (btnDark) btnDark.classList.toggle('active', isDark);
+    const topBtn = document.getElementById('btn-top-theme');
+    if (topBtn) topBtn.textContent = isDark ? '🌙 다크' : '☀️ 밝음';
+  }
+
+  function setAppTheme(nextTheme) {
+    const normalized = nextTheme === 'dark' ? 'dark' : 'light';
+    state.theme = normalized;
+    persistUINow();
+    applyTheme();
+    showToast(normalized === 'light' ? '☀️ 밝은 모드가 적용되었습니다.' : '🌙 다크 모드가 적용되었습니다.');
   }
 
   function renderSidebar() {
@@ -1619,6 +1642,339 @@
     };
   }
 
+  function parseTimestampToSeconds(text) {
+    if (!text) return undefined;
+    const m = String(text).match(/(?:\[|\b)(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\]|\b)/);
+    if (!m) return undefined;
+    if (m[3] !== undefined) {
+      return parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60 + parseInt(m[3], 10);
+    }
+    return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+  }
+
+  function buildSmartStandaloneSlideDeck(memo, engineLabel) {
+    const baseTitle = getDisplayTitle(memo).replace(/^\[(슬라이드|마인드맵)\]\s*/, '').trim() || '핵심 브리핑';
+    const raw = (memo.content || '').replace(/\r\n/g, '\n').trim();
+    if (!raw) {
+      return {
+        deckTitle: baseTitle,
+        deckSubtitle: '모바일 슬라이드 브리핑',
+        slides: [{
+          id: newUUID(),
+          slideNumber: 1,
+          categoryTag: '핵심 요약',
+          headlineTitle: baseTitle,
+          governingTakeaway: '원본 메모에 내용을 입력한 뒤 슬라이드를 생성해 보세요.',
+          keyBullets: ['제목과 핵심 포인트를 작성하면 자동으로 다중 슬라이드로 구조화됩니다.'],
+          highlightMetrics: [],
+          businessActionTip: ''
+        }],
+        theme: 'consultingWhite',
+        displayMode: 'hybridUpgraded',
+        generatedEngineLabel: engineLabel || '모바일 즉시 생성'
+      };
+    }
+
+    const lines = raw.split('\n');
+    const sections = [];
+    let current = null;
+    const catCycle = ['핵심 개요', '주요 분석', '심층 인사이트', '전략 포인트', '실행 로드맵', '핵심 결론'];
+
+    const pushCurrent = () => {
+      if (!current) return;
+      if (current.headlineTitle || current.rawItems.length > 0) sections.push(current);
+      current = null;
+    };
+
+    lines.forEach((rawLine) => {
+      const t = rawLine.trim();
+      if (!t || /^```/.test(t) || /^---+$/.test(t)) return;
+      if (/^#\s+/.test(t) && sections.length === 0 && !current) return;
+
+      const hMatch = t.match(/^(#{2,3})\s+(?:Slide\s*\d+\.?\s*)?(?:\[([^\]]+)\]\s*)?(.+)$/i);
+      if (hMatch) {
+        pushCurrent();
+        const ts = parseTimestampToSeconds(hMatch[3]);
+        const cleanHead = hMatch[3].replace(/\s*\[?\d{1,2}:\d{2}(?::\d{2})?\]?\s*/g, ' ').replace(/\*\*/g, '').trim();
+        current = {
+          categoryTag: hMatch[2] || catCycle[sections.length % catCycle.length],
+          headlineTitle: cleanHead || ('핵심 포인트 ' + (sections.length + 1)),
+          timestampSeconds: ts,
+          rawItems: []
+        };
+        return;
+      }
+
+      const tsLineMatch = !current || current.rawItems.length >= 4 ? t.match(/^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s+(.+)$/) : null;
+      if (tsLineMatch && sections.length < 8) {
+        pushCurrent();
+        const bodyTxt = tsLineMatch[2].replace(/\*\*/g, '').trim();
+        current = {
+          categoryTag: '타임라인 핵심',
+          headlineTitle: bodyTxt.length > 42 ? (bodyTxt.slice(0, 42).trim() + '…') : bodyTxt,
+          timestampSeconds: parseTimestampToSeconds('[' + tsLineMatch[1] + ']'),
+          rawItems: [bodyTxt]
+        };
+        return;
+      }
+
+      if (!current) {
+        current = {
+          categoryTag: catCycle[sections.length % catCycle.length],
+          headlineTitle: sections.length === 0 ? (baseTitle + ' — 핵심 요약') : ('주요 포인트 ' + (sections.length + 1)),
+          timestampSeconds: parseTimestampToSeconds(t),
+          rawItems: []
+        };
+      }
+      current.rawItems.push(t);
+      if (current.rawItems.length >= 6 && sections.length < 7) {
+        pushCurrent();
+      }
+    });
+    pushCurrent();
+
+    // If single unheaded block with long paragraphs/sentences, split cleanly into 3-6 slides
+    if (sections.length === 1 && sections[0].rawItems.length <= 2) {
+      const sentences = raw
+        .replace(/^#\s+.+$/m, '')
+        .split(/(?<=[.!?다요죠음함])\s+|\n+/)
+        .map((s) => stripMarkdownForPreview(s).trim())
+        .filter((s) => s.length >= 6);
+      if (sentences.length >= 4) {
+        sections.length = 0;
+        const chunkSize = Math.max(3, Math.ceil(sentences.length / Math.min(6, Math.ceil(sentences.length / 3))));
+        for (let i = 0; i < sentences.length; i += chunkSize) {
+          const group = sentences.slice(i, i + chunkSize);
+          const first = group[0];
+          sections.push({
+            categoryTag: catCycle[sections.length % catCycle.length],
+            headlineTitle: first.length > 38 ? (first.slice(0, 38).trim() + '…') : first,
+            timestampSeconds: parseTimestampToSeconds(group.join(' ')),
+            rawItems: group
+          });
+        }
+      }
+    }
+
+    const slides = sections.slice(0, 12).map((sec, idx) => {
+      let takeaway = '';
+      let actionTip = '';
+      const bullets = [];
+      const metrics = [];
+
+      sec.rawItems.forEach((item) => {
+        const stripped = item.replace(/^[-*•]\s+/, '').replace(/^\d+\.\s+/, '').replace(/^>\s*/, '').trim();
+        if (!stripped) return;
+
+        const plain = stripped.replace(/\*\*/g, '').trim();
+        if (/^(핵심\s*결론|결론|요약|핵심)\s*[:：]/.test(plain) && !takeaway) {
+          takeaway = plain.replace(/^(핵심\s*결론|결론|요약|핵심)\s*[:：]\s*/, '').trim();
+          return;
+        }
+        if (/^(실전\s*적용|실행\s*팁|액션|적용\s*포인트|체크)\s*[:：]/.test(plain) && !actionTip) {
+          actionTip = plain.replace(/^(실전\s*적용|실행\s*팁|액션|적용\s*포인트|체크)\s*[:：]\s*/, '').trim();
+          return;
+        }
+        if (/^\[[ xX]\]\s+/.test(plain) && !actionTip) {
+          actionTip = plain.replace(/^\[[ xX]\]\s+/, '').trim();
+          return;
+        }
+
+        const kvMatch = stripped.match(/^\*\*([^*]{1,22})\*\*\s*[:：]\s*(.+)$/) || plain.match(/^([^:：]{2,16})\s*[:：]\s*([^:：]{2,42})$/);
+        if (kvMatch && metrics.length < 4 && (/[0-9%$₩만억배초분시간일월년+]/.test(kvMatch[2]) || kvMatch[2].length <= 26)) {
+          metrics.push({
+            id: newUUID(),
+            label: kvMatch[1].replace(/\*\*/g, '').trim(),
+            value: kvMatch[2].replace(/\*\*/g, '').trim(),
+            detail: ''
+          });
+          return;
+        }
+
+        const cleanBullet = stripMarkdownForPreview(plain);
+        if (cleanBullet) bullets.push(cleanBullet);
+      });
+
+      if (!takeaway && bullets.length > 0) {
+        takeaway = bullets.shift();
+      }
+      if (!actionTip && bullets.length > 4) {
+        actionTip = bullets.pop();
+      }
+
+      const slideObj = {
+        id: newUUID(),
+        slideNumber: idx + 1,
+        categoryTag: sec.categoryTag || catCycle[idx % catCycle.length],
+        headlineTitle: sec.headlineTitle || ('슬라이드 ' + (idx + 1)),
+        governingTakeaway: takeaway || sec.headlineTitle || baseTitle,
+        keyBullets: bullets.slice(0, 5),
+        highlightMetrics: metrics,
+        businessActionTip: actionTip
+      };
+      if (typeof sec.timestampSeconds === 'number') {
+        slideObj.timestampSeconds = sec.timestampSeconds;
+      }
+      return slideObj;
+    });
+
+    return {
+      deckTitle: baseTitle,
+      deckSubtitle: '총 ' + slides.length + '장 핵심 브리핑',
+      slides: slides,
+      theme: 'consultingWhite',
+      displayMode: 'hybridUpgraded',
+      generatedEngineLabel: engineLabel || '모바일 즉시 생성 · Smart Consulting'
+    };
+  }
+
+  function buildRemoteStatusBanner(engineLabel) {
+    const lbl = String(engineLabel || '');
+    if (!lbl.startsWith('REMOTE_')) return null;
+    const banner = document.createElement('div');
+    const isError = lbl.startsWith('REMOTE_ERROR:');
+    const isRunning = lbl.startsWith('REMOTE_RUNNING:');
+    banner.className = 'remote-build-banner' + (isError ? ' error' : '');
+
+    const textSpan = document.createElement('div');
+    if (isError) {
+      textSpan.textContent = '⚠️ Mac AI 제작 오류: ' + lbl.replace(/^REMOTE_ERROR:\s*/, '') + ' (아래 프리뷰 슬라이드는 바로 열람 가능합니다)';
+    } else if (isRunning) {
+      textSpan.textContent = '⚙️ Mac GDMemo에서 원본 도표 캡처 및 AI 고밀도 합성을 진행하고 있습니다. 완료되면 이 화면이 자동 업데이트됩니다.';
+    } else {
+      textSpan.textContent = '🖥️ Mac GDMemo로 AI 제작 명령을 전송했습니다. Mac 앱이 실행 중이면 자동으로 합성 후 동기화됩니다. (대기 중에도 아래 스마트 프리뷰를 바로 볼 수 있습니다)';
+    }
+    banner.appendChild(textSpan);
+
+    const refreshBtn = document.createElement('button');
+    refreshBtn.type = 'button';
+    refreshBtn.className = 'secondary-btn small-btn';
+    refreshBtn.style.flexShrink = '0';
+    refreshBtn.textContent = '🔄 상태 확인';
+    refreshBtn.addEventListener('click', () => {
+      if (isSyncConfigured()) syncWithSupabase(true);
+      else showToast('먼저 클라우드 동기화를 연결해 주세요.');
+    });
+    banner.appendChild(refreshBtn);
+    return banner;
+  }
+
+  function resolveSourceMemoForVisualBuild(memo) {
+    if (!memo) return null;
+    if ((memo.kind === 'slideDeck' || memo.kind === 'mindMap') && memo.linkedMemoId) {
+      const linked = state.memos.find((m) => m.id === memo.linkedMemoId && !m.isTrashed);
+      if (linked && (linked.content || '').trim()) return linked;
+    }
+    return memo;
+  }
+
+  function triggerSlideDeckCreation(memo, useMacAI) {
+    const src = resolveSourceMemoForVisualBuild(memo);
+    if (!src) return;
+    if (useMacAI && !isSyncConfigured()) {
+      showToast('⚠️ Mac AI 원격 명령을 쓰려면 먼저 상단 ☁️ 클라우드 동기화를 연결해 주세요.');
+      return;
+    }
+    const baseTitle = getDisplayTitle(src).replace(/^\[(슬라이드|마인드맵)\]\s*/, '').trim() || '새 메모';
+    const engine = useMacAI ? 'REMOTE_CMD:BUILD_SLIDES' : '모바일 즉시 생성 · Smart Consulting';
+    const deck = buildSmartStandaloneSlideDeck(src, engine);
+    const now = new Date().toISOString();
+    const created = {
+      id: newUUID(),
+      title: '[슬라이드] ' + baseTitle,
+      content: slideDeckToMarkdownOutline(deck),
+      folderId: src.folderId || null,
+      theme: 'blue',
+      isStarred: false,
+      isTrashed: false,
+      fontSize: 14.0,
+      kind: 'slideDeck',
+      linkedMemoId: src.id,
+      mindMapData: null,
+      slideDeckData: deck,
+      createdAt: now,
+      updatedAt: now
+    };
+    state.memos.unshift(created);
+    state.selectedMemoId = created.id;
+    state.slideIndexByMemo[created.id] = 0;
+    delete state.activeTextTabByMemo[created.id];
+    state.activeRawMemoId = null;
+    if (window.innerWidth < 820) state.mobileView = 'detail';
+    schedulePersistAndSync([], [created.id]);
+    if (isSyncConfigured()) syncWithSupabase(false);
+    renderAll(false);
+    showToast(useMacAI
+      ? '🖥️ Mac GDMemo에 AI 슬라이드 제작 명령을 보냈습니다!'
+      : ('📊 슬라이드 ' + deck.slides.length + '장이 즉시 생성되었습니다!'));
+  }
+
+  function triggerMindMapCreation(memo, useMacAI) {
+    const src = resolveSourceMemoForVisualBuild(memo);
+    if (!src) return;
+    if (useMacAI && !isSyncConfigured()) {
+      showToast('⚠️ Mac AI 원격 명령을 쓰려면 먼저 상단 ☁️ 클라우드 동기화를 연결해 주세요.');
+      return;
+    }
+    const baseTitle = getDisplayTitle(src).replace(/^\[(슬라이드|마인드맵)\]\s*/, '').trim() || '새 메모';
+    const mmDoc = buildMindMapFromMarkdown(baseTitle, src.content || '');
+    mmDoc.generatedEngineLabel = useMacAI ? 'REMOTE_CMD:BUILD_MINDMAP' : '모바일 즉시 생성 · Interactive Tree';
+    const now = new Date().toISOString();
+    const created = {
+      id: newUUID(),
+      title: '[마인드맵] ' + baseTitle,
+      content: mindMapNodeToOutline(mmDoc.root, 0),
+      folderId: src.folderId || null,
+      theme: 'purple',
+      isStarred: false,
+      isTrashed: false,
+      fontSize: 14.0,
+      kind: 'mindMap',
+      linkedMemoId: src.id,
+      mindMapData: mmDoc,
+      slideDeckData: null,
+      createdAt: now,
+      updatedAt: now
+    };
+    state.memos.unshift(created);
+    state.selectedMemoId = created.id;
+    delete state.activeTextTabByMemo[created.id];
+    state.activeRawMemoId = null;
+    if (window.innerWidth < 820) state.mobileView = 'detail';
+    schedulePersistAndSync([], [created.id]);
+    if (isSyncConfigured()) syncWithSupabase(false);
+    renderAll(false);
+    showToast(useMacAI
+      ? '🖥️ Mac GDMemo에 AI 마인드맵 제작 명령을 보냈습니다!'
+      : '🧠 인터랙티브 마인드맵 메모가 즉시 생성되었습니다!');
+  }
+
+  function openCreateVisualMemoSheet(memo) {
+    if (!memo || memo.isTrashed) return;
+    const src = resolveSourceMemoForVisualBuild(memo);
+    const srcTitle = getDisplayTitle(src);
+    openSheet('📊 슬라이드 · 마인드맵 만들기', (body) => {
+      const desc = document.createElement('p');
+      desc.className = 'hint-box';
+      desc.style.marginBottom = '10px';
+      desc.textContent = '원본 메모 "' + srcTitle + '" 기반으로 슬라이드 덱이나 마인드맵을 생성합니다. Mac이 켜져 있으면 원격 AI·도표 캡처 명령을 보낼 수 있고, Mac이 꺼져 있어도 모바일에서 1초 만에 바로 만들 수 있습니다.';
+      body.appendChild(desc);
+
+      addSheetButton(body, '⚡ 모바일에서 즉시 슬라이드 덱 만들기', '1초 완성 · 오프라인 가능', false, () => {
+        triggerSlideDeckCreation(memo, false);
+      });
+      addSheetButton(body, '🖥️ Mac AI로 고밀도 슬라이드 제작 명령', '도표 캡처 + Mac AI 합성', false, () => {
+        triggerSlideDeckCreation(memo, true);
+      });
+      addSheetButton(body, '⚡ 모바일에서 즉시 마인드맵 메모 만들기', '1초 완성 · 트리 자동 구조화', false, () => {
+        triggerMindMapCreation(memo, false);
+      });
+      addSheetButton(body, '🖥️ Mac AI로 마인드맵 제작 명령', 'Mac AI 심층 구조화', false, () => {
+        triggerMindMapCreation(memo, true);
+      });
+    });
+  }
+
   function ensureSlideDeckDocument(memo) {
     if (memo.slideDeckData && Array.isArray(memo.slideDeckData.slides) && memo.slideDeckData.slides.length > 0) {
       return memo.slideDeckData;
@@ -1845,6 +2201,9 @@
     // 3. Main Slide Stage (Touch Swipe Left/Right Enabled)
     const stage = document.createElement('div');
     stage.className = 'slide-stage';
+
+    const remoteBanner = buildRemoteStatusBanner(doc.generatedEngineLabel);
+    if (remoteBanner) stage.appendChild(remoteBanner);
 
     const card = document.createElement('div');
     card.className = 'slide-canvas-card theme-' + curTheme;
@@ -2479,6 +2838,12 @@
     }
     container.appendChild(toolbar);
 
+    const mmRemoteBanner = buildRemoteStatusBanner(doc.generatedEngineLabel);
+    if (mmRemoteBanner) {
+      mmRemoteBanner.style.margin = '10px 12px 0';
+      container.appendChild(mmRemoteBanner);
+    }
+
     // 2A. Mobile One-Handed Collapsible Card Tree View
     if (activeMode === 'mobileCards') {
       const scroll = document.createElement('div');
@@ -2789,6 +3154,12 @@
     const visualKind = getVisualKind(memo);
     const activeTab = getEffectiveTabFor(memo); // 'visual' | 'markdown' | 'raw'
 
+    const btnCreateSlides = document.getElementById('btn-create-slides');
+    if (btnCreateSlides) {
+      btnCreateSlides.classList.toggle('hidden', Boolean(memo.isTrashed));
+      btnCreateSlides.textContent = visualKind === 'slideDeck' ? '📊 슬라이드 재생성' : '📊 슬라이드 만들기';
+    }
+
     const btnVisual = document.getElementById('btn-mode-visual');
     const btnMd = document.getElementById('btn-mode-markdown');
     const btnRaw = document.getElementById('btn-mode-raw');
@@ -2951,6 +3322,11 @@
     openSheet('메모 작업 메뉴', (body) => {
       const visualKind = getVisualKind(memo);
       const activeTab = getEffectiveTabFor(memo);
+      if (!memo.isTrashed) {
+        addSheetButton(body, '📊 슬라이드 덱 · 마인드맵 만들기...', '모바일 즉시 / Mac AI', false, () => {
+          openCreateVisualMemoSheet(memo);
+        });
+      }
       if (visualKind) {
         addSheetButton(body, visualKind === 'slideDeck' ? '📊 슬라이드 뷰로 보기' : '🧠 마인드맵 뷰로 보기', activeTab === 'visual' ? '✓ 현재' : '', false, () => {
           setMemoMode('visual');
@@ -3150,11 +3526,20 @@
     document.getElementById('btn-new-root-folder').addEventListener('click', () => createFolderPrompt(null));
     document.getElementById('fab-new-memo').addEventListener('click', createNewMemo);
 
-    document.getElementById('btn-toggle-theme').addEventListener('click', () => {
-      state.theme = state.theme === 'dark' ? 'light' : 'dark';
-      persistUINow();
-      applyTheme();
-    });
+    const btnThemeLight = document.getElementById('btn-theme-light');
+    const btnThemeDark = document.getElementById('btn-theme-dark');
+    const btnTopTheme = document.getElementById('btn-top-theme');
+    if (btnThemeLight) btnThemeLight.addEventListener('click', () => setAppTheme('light'));
+    if (btnThemeDark) btnThemeDark.addEventListener('click', () => setAppTheme('dark'));
+    if (btnTopTheme) btnTopTheme.addEventListener('click', () => setAppTheme(state.theme === 'dark' ? 'light' : 'dark'));
+
+    const btnCreateSlides = document.getElementById('btn-create-slides');
+    if (btnCreateSlides) {
+      btnCreateSlides.addEventListener('click', () => {
+        const memo = state.memos.find((m) => m.id === state.selectedMemoId);
+        if (memo) openCreateVisualMemoSheet(memo);
+      });
+    }
 
     const searchInput = document.getElementById('search-input');
     const clearSearchBtn = document.getElementById('btn-clear-search');
