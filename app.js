@@ -130,6 +130,11 @@
     searchQuery: '',
     sortIndex: 0,
     theme: 'dark', // 'dark' | 'light'
+    forceDarkShield: 'auto', // 'auto' | 'on' | 'off'
+    detectedBrowserForceDark: false,
+    portraitLock: true,
+    isMultiSelectMode: false,
+    multiSelectedIds: {},
     lastTypingAt: 0,
     deferredInstallPrompt: null,
     sync: {
@@ -185,15 +190,19 @@
     } catch (_) {}
 
     try {
+      const defaultPhonePortraitLock = Math.min(window.screen.width || 9999, window.screen.height || 9999) <= 640;
       const rawUI = localStorage.getItem(STORAGE_UI_KEY);
       if (rawUI) {
         const ui = JSON.parse(rawUI);
         state.theme = ui.theme || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        state.forceDarkShield = (ui.forceDarkShield === 'on' || ui.forceDarkShield === 'off') ? ui.forceDarkShield : 'auto';
+        state.portraitLock = typeof ui.portraitLock === 'boolean' ? ui.portraitLock : defaultPhonePortraitLock;
         state.displayMode = ui.displayMode === 'raw' ? 'raw' : 'markdown';
         state.expandedFolders = ui.expandedFolders || {};
         state.sortIndex = typeof ui.sortIndex === 'number' ? ui.sortIndex % SORT_MODES.length : 0;
       } else {
         state.theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        state.portraitLock = defaultPhonePortraitLock;
       }
     } catch (_) {}
   }
@@ -227,6 +236,8 @@
     try {
       localStorage.setItem(STORAGE_UI_KEY, JSON.stringify({
         theme: state.theme,
+        forceDarkShield: state.forceDarkShield,
+        portraitLock: state.portraitLock,
         displayMode: state.displayMode,
         expandedFolders: state.expandedFolders,
         sortIndex: state.sortIndex
@@ -659,10 +670,14 @@
 
       const countCaptures = (d) => (d && Array.isArray(d.slides)) ? d.slides.filter((s) => Boolean(s && s.capturedImageDataURL)).length : 0;
       const hasNewCaptures = existing && countCaptures(rm.slide_deck_json) > countCaptures(existing.slideDeckData);
-      const getEngine = (sd, mm) => String((sd && sd.generatedEngineLabel) || (mm && mm.generatedEngineLabel) || '');
-      const prevEngine = existing ? getEngine(existing.slideDeckData, existing.mindMapData) : '';
-      const nextEngine = getEngine(rm.slide_deck_json, rm.mind_map_json);
-      const remoteCmdAdvanced = Boolean(existing && prevEngine.startsWith('REMOTE_') && nextEngine && nextEngine !== prevEngine);
+      const extractRemoteComment = (txt) => {
+        const m = String(txt || '').match(/^<!--\s*(REMOTE_[A-Z_]+:[^>]*?)\s*-->/);
+        return m ? m[1] : '';
+      };
+      const getEngine = (sd, mm, txt) => String((sd && sd.generatedEngineLabel) || (mm && mm.generatedEngineLabel) || extractRemoteComment(txt) || '');
+      const prevEngine = existing ? getEngine(existing.slideDeckData, existing.mindMapData, existing.content) : '';
+      const nextEngine = getEngine(rm.slide_deck_json, rm.mind_map_json, rm.content);
+      const remoteCmdAdvanced = Boolean(existing && prevEngine.startsWith('REMOTE_') && nextEngine !== prevEngine);
       if (!existing || remoteTime > localTime || (remoteTime >= localTime && hasNewCaptures) || remoteCmdAdvanced) {
         memoMap.set(id, {
           id: id,
@@ -682,7 +697,7 @@
         });
         changed = true;
         if (remoteCmdAdvanced && !nextEngine.startsWith('REMOTE_')) {
-          setTimeout(() => showToast('🎉 Mac AI 제작 완료! 슬라이드/마인드맵이 업데이트되었습니다.'), 120);
+          setTimeout(() => showToast('🎉 Mac AI 합성 완료! 메모가 최신 결과로 업데이트되었습니다.'), 120);
         }
       }
     });
@@ -924,7 +939,16 @@
 
   function renderMarkdownInto(container, content, isTrashed, memoId) {
     container.innerHTML = '';
-    const raw = (content || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    let raw = (content || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const remoteMatch = raw.match(/^<!--\s*(REMOTE_[A-Z_]+:[^>]*?)\s*-->\s*/);
+    if (remoteMatch) {
+      const banner = buildRemoteStatusBanner(remoteMatch[1]);
+      if (banner) {
+        banner.style.marginBottom = '14px';
+        container.appendChild(banner);
+      }
+      raw = raw.slice(remoteMatch[0].length);
+    }
     if (!raw.trim()) {
       const emptyP = document.createElement('p');
       emptyP.style.color = 'var(--text-muted)';
@@ -1274,10 +1298,116 @@
     showToast('영구 삭제되었습니다.');
   }
 
+  // --- Browser Forced-Dark Detection & Portrait Orientation Shield ---
+  function isSamsungInternet() {
+    return /SamsungBrowser/i.test(navigator.userAgent || '');
+  }
+
+  function probeBrowserForcedDark() {
+    try {
+      const svgNs = PLAIN_SCHEME + 'www.w3.org/2000/svg';
+      const svg = '<svg width="2" height="2" xmlns="' + svgNs + '"><rect width="2" height="2" fill="#ffffff"/></svg>';
+      const img = new Image();
+      img.onload = function () {
+        try {
+          const c = document.createElement('canvas');
+          c.width = 2;
+          c.height = 2;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          const d = ctx.getImageData(0, 0, 1, 1).data;
+          const darkened = (d[0] < 235 || d[1] < 235 || d[2] < 235) && d[3] > 200;
+          if (darkened && !state.detectedBrowserForceDark) {
+            state.detectedBrowserForceDark = true;
+            applyTheme();
+          }
+        } catch (_) {}
+      };
+      img.src = 'data:image/svg+xml;base64,' + btoa(svg);
+    } catch (_) {}
+  }
+
+  function isForceDarkShieldEffective() {
+    if (state.theme === 'dark') return false;
+    if (state.forceDarkShield === 'on') return true;
+    if (state.forceDarkShield === 'off') return false;
+    // auto: active whenever SVG canvas probe detected browser darkening OR on Samsung Internet
+    return Boolean(state.detectedBrowserForceDark || isSamsungInternet());
+  }
+
+  function toggleForceDarkShield() {
+    const currentlyOn = isForceDarkShieldEffective();
+    state.forceDarkShield = currentlyOn ? 'off' : 'on';
+    persistUINow();
+    applyTheme();
+    showToast(state.forceDarkShield === 'on'
+      ? '🔆 브라우저 강제다크 역보정을 켰습니다 (순백색 밝은 모드).'
+      : '🔆 브라우저 강제다크 역보정을 껐습니다 (표준 라이트 CSS).');
+  }
+
+  function isPhoneDevice() {
+    const sw = (window.screen && window.screen.width) || window.innerWidth;
+    const sh = (window.screen && window.screen.height) || window.innerHeight;
+    return Math.min(sw, sh) <= 640;
+  }
+
+  function isMobileLayout() {
+    return Boolean((state.portraitLock && isPhoneDevice()) || window.innerWidth < 820 || window.innerHeight <= 580);
+  }
+
+  function applyOrientationLock() {
+    const shell = document.getElementById('portrait-lock-shell');
+    const lockBtn = document.getElementById('btn-toggle-portrait-lock');
+    if (lockBtn) {
+      lockBtn.textContent = state.portraitLock ? '🔒 세로 고정: 켜짐' : '🔓 세로 고정: 해제됨 (가로 허용)';
+      lockBtn.classList.toggle('active', Boolean(state.portraitLock));
+    }
+    if (!shell) return;
+    shell.classList.remove('counter-rot-ccw', 'counter-rot-cw');
+
+    if (state.portraitLock && isPhoneDevice()) {
+      if (window.screen && window.screen.orientation && typeof window.screen.orientation.lock === 'function') {
+        window.screen.orientation.lock('portrait').catch(() => {});
+      } else if (window.screen && window.screen.orientation && typeof window.screen.orientation.unlock === 'function' && !state.portraitLock) {
+        try { window.screen.orientation.unlock(); } catch (_) {}
+      }
+
+      let rawAngle = 0;
+      let orientType = '';
+      if (window.screen && window.screen.orientation) {
+        orientType = String(window.screen.orientation.type || '');
+        if (typeof window.screen.orientation.angle === 'number') rawAngle = window.screen.orientation.angle;
+      } else if (typeof window.orientation === 'number') {
+        rawAngle = window.orientation;
+      }
+      const normAngle = ((rawAngle % 360) + 360) % 360;
+
+      if (normAngle === 90 || orientType === 'landscape-primary') {
+        shell.classList.add('counter-rot-ccw');
+      } else if (normAngle === 270 || orientType === 'landscape-secondary') {
+        shell.classList.add('counter-rot-cw');
+      }
+    } else if (window.screen && window.screen.orientation && typeof window.screen.orientation.unlock === 'function') {
+      try { window.screen.orientation.unlock(); } catch (_) {}
+    }
+  }
+
+  function togglePortraitLock() {
+    state.portraitLock = !state.portraitLock;
+    persistUINow();
+    applyOrientationLock();
+    renderDetailPane(true);
+    showToast(state.portraitLock
+      ? '🔒 세로 화면 고정이 켜졌습니다. 폰을 눕혀도 세로로 유지됩니다.'
+      : '🔓 세로 화면 고정이 해제되어 가로 회전을 허용합니다.');
+  }
+
   // --- Rendering ---
   function applyTheme() {
     const isDark = state.theme === 'dark';
+    const shieldOn = !isDark && isForceDarkShieldEffective();
     document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-force-dark-shield', shieldOn ? 'on' : 'off');
     document.documentElement.style.colorScheme = isDark ? 'dark' : 'only light';
     const metaScheme = document.getElementById('meta-color-scheme');
     if (metaScheme) metaScheme.setAttribute('content', isDark ? 'dark' : 'only light');
@@ -1289,6 +1419,14 @@
     if (btnDark) btnDark.classList.toggle('active', isDark);
     const topBtn = document.getElementById('btn-top-theme');
     if (topBtn) topBtn.textContent = isDark ? '🌙 다크' : '☀️ 밝음';
+
+    const shieldBtn = document.getElementById('btn-toggle-force-dark-shield');
+    if (shieldBtn) {
+      shieldBtn.classList.toggle('hidden', isDark);
+      shieldBtn.classList.toggle('active', shieldOn);
+      shieldBtn.textContent = shieldOn ? '🔆 강제다크 역보정: 켜짐' : '🔆 강제다크 역보정: 꺼짐';
+    }
+    applyOrientationLock();
   }
 
   function setAppTheme(nextTheme) {
@@ -1465,9 +1603,57 @@
     const sortBtn = document.getElementById('btn-cycle-sort');
     sortBtn.textContent = SORT_MODES[state.sortIndex].label;
 
-    const listEl = document.getElementById('memo-list-container');
-    listEl.innerHTML = '';
     const memos = getFilteredMemos();
+    const visibleIdSet = new Set(memos.map((m) => m.id));
+    Object.keys(state.multiSelectedIds).forEach((id) => {
+      if (!visibleIdSet.has(id)) delete state.multiSelectedIds[id];
+    });
+    const selectedCount = Object.keys(state.multiSelectedIds).length;
+    const isTrashView = state.selectedFilter === 'trash';
+
+    const enterMsBtn = document.getElementById('btn-enter-multiselect');
+    const msTopBar = document.getElementById('multiselect-top-bar');
+    const msDock = document.getElementById('multiselect-action-dock');
+    const fabBtn = document.getElementById('fab-new-memo');
+
+    if (enterMsBtn) {
+      enterMsBtn.classList.toggle('active', Boolean(state.isMultiSelectMode));
+      enterMsBtn.textContent = state.isMultiSelectMode ? '✓ 선택 중' : '☑ 선택';
+    }
+    if (msTopBar) {
+      msTopBar.classList.toggle('hidden', !state.isMultiSelectMode);
+      const countLbl = document.getElementById('multiselect-count-label');
+      if (countLbl) countLbl.textContent = selectedCount + '개 선택됨';
+      const selAllBtn = document.getElementById('btn-select-all-memos');
+      if (selAllBtn) {
+        const allSelected = memos.length > 0 && selectedCount === memos.length;
+        selAllBtn.textContent = allSelected ? '전체 해제' : ('전체 선택 (' + memos.length + ')');
+      }
+    }
+    if (msDock) {
+      msDock.classList.toggle('hidden', !state.isMultiSelectMode);
+      const btnMerge = document.getElementById('btn-ms-merge');
+      const btnSummary = document.getElementById('btn-ms-summary');
+      const btnMove = document.getElementById('btn-ms-move');
+      const btnDelete = document.getElementById('btn-ms-delete');
+      const moveIcon = document.getElementById('ms-move-icon');
+      const moveLbl = document.getElementById('ms-move-label');
+      const delLbl = document.getElementById('ms-delete-label');
+      if (btnMerge) btnMerge.disabled = isTrashView || selectedCount < 2;
+      if (btnSummary) btnSummary.disabled = isTrashView || selectedCount < 1;
+      if (btnMove) btnMove.disabled = selectedCount < 1;
+      if (btnDelete) btnDelete.disabled = selectedCount < 1;
+      if (moveIcon) moveIcon.textContent = isTrashView ? '↩️' : '📁';
+      if (moveLbl) moveLbl.textContent = isTrashView ? '일괄 복원' : '폴더 이동';
+      if (delLbl) delLbl.textContent = isTrashView ? '영구 삭제' : ('일괄 삭제' + (selectedCount > 0 ? ' (' + selectedCount + ')' : ''));
+    }
+    if (fabBtn) {
+      fabBtn.classList.toggle('hidden', Boolean(state.isMultiSelectMode));
+    }
+
+    const listEl = document.getElementById('memo-list-container');
+    listEl.classList.toggle('with-ms-dock', Boolean(state.isMultiSelectMode));
+    listEl.innerHTML = '';
 
     if (!memos.length) {
       const empty = document.createElement('div');
@@ -1485,12 +1671,25 @@
     }
 
     memos.forEach((memo) => {
+      const isChecked = Boolean(state.multiSelectedIds[memo.id]);
       const card = document.createElement('div');
-      card.className = 'memo-card' + (state.selectedMemoId === memo.id ? ' selected' : '');
+      card.className = 'memo-card' +
+        (!state.isMultiSelectMode && state.selectedMemoId === memo.id ? ' selected' : '') +
+        (state.isMultiSelectMode && isChecked ? ' multi-checked' : '');
 
       const bar = document.createElement('div');
       bar.className = 'memo-theme-bar';
       bar.style.background = getThemeColor(memo.theme);
+
+      let checkWrap = null;
+      if (state.isMultiSelectMode) {
+        checkWrap = document.createElement('div');
+        checkWrap.className = 'memo-select-wrap';
+        const circle = document.createElement('span');
+        circle.className = 'memo-select-check' + (isChecked ? ' checked' : '');
+        circle.textContent = '✓';
+        checkWrap.appendChild(circle);
+      }
 
       const body = document.createElement('div');
       body.className = 'memo-card-body';
@@ -1532,9 +1731,53 @@
       body.appendChild(meta);
 
       card.appendChild(bar);
+      if (checkWrap) card.appendChild(checkWrap);
       card.appendChild(body);
 
-      card.addEventListener('click', () => {
+      // Long-press on mobile enters multi-select mode directly like Galaxy One UI
+      let pressTimer = null;
+      let startX = 0;
+      let startY = 0;
+      let longPressed = false;
+      card.addEventListener('touchstart', (e) => {
+        if (state.isMultiSelectMode || !e.touches || e.touches.length !== 1) return;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        longPressed = false;
+        pressTimer = setTimeout(() => {
+          longPressed = true;
+          state.isMultiSelectMode = true;
+          state.multiSelectedIds[memo.id] = true;
+          if (navigator.vibrate) { try { navigator.vibrate(18); } catch (_) {} }
+          renderMemoList();
+        }, 430);
+      }, { passive: true });
+      card.addEventListener('touchmove', (e) => {
+        if (!pressTimer || !e.touches || !e.touches.length) return;
+        if (Math.hypot(e.touches[0].clientX - startX, e.touches[0].clientY - startY) > 10) {
+          clearTimeout(pressTimer);
+          pressTimer = null;
+        }
+      }, { passive: true });
+      card.addEventListener('touchend', () => {
+        if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+      });
+      card.addEventListener('touchcancel', () => {
+        if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+      });
+
+      card.addEventListener('click', (e) => {
+        if (longPressed) {
+          longPressed = false;
+          e.preventDefault();
+          return;
+        }
+        if (state.isMultiSelectMode) {
+          if (state.multiSelectedIds[memo.id]) delete state.multiSelectedIds[memo.id];
+          else state.multiSelectedIds[memo.id] = true;
+          renderMemoList();
+          return;
+        }
         if (state.selectedMemoId !== memo.id) {
           state.activeRawMemoId = null;
         }
@@ -1544,6 +1787,345 @@
       });
 
       listEl.appendChild(card);
+    });
+  }
+
+  // --- Multi-Select Bulk Actions (Delete / Move / Merge / Combined Summary) ---
+  function getSelectedMultiMemos() {
+    const visible = getFilteredMemos();
+    return visible.filter((m) => Boolean(state.multiSelectedIds[m.id]));
+  }
+
+  function exitMultiSelectMode() {
+    state.isMultiSelectMode = false;
+    state.multiSelectedIds = {};
+    renderMemoList();
+  }
+
+  function toggleMultiSelectMode() {
+    if (state.isMultiSelectMode) {
+      exitMultiSelectMode();
+    } else {
+      state.isMultiSelectMode = true;
+      state.multiSelectedIds = {};
+      renderMemoList();
+    }
+  }
+
+  function toggleSelectAllVisibleMemos() {
+    const memos = getFilteredMemos();
+    if (!memos.length) return;
+    const selectedCount = memos.filter((m) => Boolean(state.multiSelectedIds[m.id])).length;
+    if (selectedCount === memos.length) {
+      state.multiSelectedIds = {};
+    } else {
+      memos.forEach((m) => { state.multiSelectedIds[m.id] = true; });
+    }
+    renderMemoList();
+  }
+
+  function bulkDeleteSelectedMemos() {
+    const selected = getSelectedMultiMemos();
+    if (!selected.length) return;
+    const now = new Date().toISOString();
+
+    if (state.selectedFilter === 'trash') {
+      if (!window.confirm('선택한 ' + selected.length + '개 메모를 완전히 영구 삭제하시겠습니까? (복원 불가)')) return;
+      const delSet = new Set(selected.map((m) => m.id.toLowerCase()));
+      state.memos = state.memos.filter((m) => !delSet.has(m.id.toLowerCase()));
+      delSet.forEach((id) => {
+        delete state.sync.dirtyMemos[id];
+        state.sync.deletedMemos[id] = now;
+      });
+      if (state.selectedMemoId && delSet.has(state.selectedMemoId.toLowerCase())) {
+        state.selectedMemoId = null;
+      }
+      state.isMultiSelectMode = false;
+      state.multiSelectedIds = {};
+      persistDataNow();
+      persistSyncNow();
+      if (isSyncConfigured()) syncWithSupabase(false);
+      renderAll(false);
+      showToast('🗑️ ' + selected.length + '개 메모가 영구 삭제되었습니다.');
+      return;
+    }
+
+    const touchedIds = [];
+    selected.forEach((m) => {
+      m.isTrashed = true;
+      m.updatedAt = now;
+      touchedIds.push(m.id);
+      if (state.selectedMemoId === m.id) state.selectedMemoId = null;
+    });
+    state.isMultiSelectMode = false;
+    state.multiSelectedIds = {};
+    schedulePersistAndSync([], touchedIds);
+    if (isSyncConfigured()) syncWithSupabase(false);
+    renderAll(false);
+    showToast('🗑️ ' + touchedIds.length + '개 메모를 휴지통으로 이동했습니다.');
+  }
+
+  function openBulkMoveOrRestoreAction() {
+    const selected = getSelectedMultiMemos();
+    if (!selected.length) return;
+    const now = new Date().toISOString();
+
+    if (state.selectedFilter === 'trash') {
+      const ids = [];
+      selected.forEach((m) => {
+        m.isTrashed = false;
+        m.updatedAt = now;
+        ids.push(m.id);
+      });
+      state.isMultiSelectMode = false;
+      state.multiSelectedIds = {};
+      schedulePersistAndSync([], ids);
+      if (isSyncConfigured()) syncWithSupabase(false);
+      renderAll(false);
+      showToast('↩️ ' + ids.length + '개 메모를 복원했습니다.');
+      return;
+    }
+
+    openSheet('📁 ' + selected.length + '개 메모 일괄 폴더 이동', (body) => {
+      const moveAllTo = (targetFolderId, label) => {
+        const tNow = new Date().toISOString();
+        const ids = [];
+        selected.forEach((m) => {
+          m.folderId = targetFolderId;
+          m.isTrashed = false;
+          m.updatedAt = tNow;
+          ids.push(m.id);
+        });
+        state.isMultiSelectMode = false;
+        state.multiSelectedIds = {};
+        schedulePersistAndSync([], ids);
+        if (isSyncConfigured()) syncWithSupabase(false);
+        renderAll(false);
+        showToast('📁 ' + ids.length + '개 메모를 "' + label + '"(으)로 이동했습니다.');
+      };
+
+      addSheetButton(body, '📄 미분류', '', false, () => moveAllTo(null, '미분류'));
+      flattenFolders(null, 0).forEach((item) => {
+        const prefix = item.depth > 0 ? '　'.repeat(item.depth) + '↳ ' : '';
+        addSheetButton(body, prefix + '📁 ' + item.folder.name, '', false, () => moveAllTo(item.folder.id, item.folder.name));
+      });
+    });
+  }
+
+  function executeBulkMergeMemos(selected, trashOriginals) {
+    if (!selected || selected.length < 2) return;
+    const firstTitle = getDisplayTitle(selected[0]).replace(/^\[(통합|통합 요약|슬라이드|마인드맵)\]\s*/, '').trim();
+    const mergedTitle = '[통합] ' + firstTitle + ' 외 ' + (selected.length - 1) + '건';
+    const targetFolderId = selected[0].folderId || (state.selectedFilter.startsWith('folder:') ? state.selectedFilter.slice(7) : null);
+    const now = new Date().toISOString();
+
+    const tocLines = selected.map((m, i) => (i + 1) + '. **' + getDisplayTitle(m) + '** (' + formatShortDate(m.updatedAt) + ')');
+    const sectionBlocks = selected.map((m, i) => {
+      const cleanBody = (m.content || '').trim() || '*(내용 없음)*';
+      return '## ' + (i + 1) + '. ' + getDisplayTitle(m) + '\n\n' + cleanBody;
+    });
+
+    const mergedContent =
+      '# ' + mergedTitle + '\n\n' +
+      '> 총 ' + selected.length + '개의 메모를 하나로 통합한 문서입니다.\n\n' +
+      '### 목차\n' + tocLines.join('\n') + '\n\n' +
+      sectionBlocks.join('\n\n');
+
+    const created = {
+      id: newUUID(),
+      title: mergedTitle,
+      content: mergedContent,
+      folderId: targetFolderId,
+      theme: selected[0].theme || 'blue',
+      isStarred: selected.some((m) => m.isStarred),
+      isTrashed: false,
+      fontSize: 14.0,
+      kind: 'note',
+      linkedMemoId: selected[0].id,
+      mindMapData: null,
+      slideDeckData: null,
+      createdAt: now,
+      updatedAt: now
+    };
+
+    const dirtyIds = [created.id];
+    if (trashOriginals) {
+      selected.forEach((m) => {
+        m.isTrashed = true;
+        m.updatedAt = now;
+        dirtyIds.push(m.id);
+      });
+    }
+
+    state.memos.unshift(created);
+    state.selectedMemoId = created.id;
+    state.isMultiSelectMode = false;
+    state.multiSelectedIds = {};
+    if (isMobileLayout()) state.mobileView = 'detail';
+    schedulePersistAndSync([], dirtyIds);
+    if (isSyncConfigured()) syncWithSupabase(false);
+    renderAll(false);
+    showToast(trashOriginals
+      ? ('🔗 ' + selected.length + '개 메모를 통합하고 원본은 휴지통으로 정리했습니다.')
+      : ('🔗 ' + selected.length + '개 메모가 하나로 통합되었습니다!'));
+  }
+
+  function openBulkMergeSheet() {
+    const selected = getSelectedMultiMemos();
+    if (selected.length < 2) {
+      showToast('메모 통합은 2개 이상 선택해 주세요.');
+      return;
+    }
+    openSheet('🔗 ' + selected.length + '개 메모 통합', (body) => {
+      const hint = document.createElement('p');
+      hint.className = 'hint-box';
+      hint.style.marginBottom = '10px';
+      hint.textContent = '선택한 ' + selected.length + '개 메모를 현재 정렬 순서대로 목차와 함께 하나의 마크다운 문서로 합칩니다.';
+      body.appendChild(hint);
+
+      addSheetButton(body, '⚡ 하나의 메모로 즉시 통합 (원본 유지)', selected.length + '개 병합', false, () => {
+        executeBulkMergeMemos(selected, false);
+      });
+      addSheetButton(body, '🧹 하나의 메모로 통합 후 원본은 휴지통 이동', '폴더 깔끔 정리', false, () => {
+        executeBulkMergeMemos(selected, true);
+      });
+      addSheetButton(body, '📊 선택 메모 전체로 통합 슬라이드 덱 만들기', '1초 즉시 생성', false, () => {
+        const firstTitle = getDisplayTitle(selected[0]).replace(/^\[(통합|통합 요약|슬라이드|마인드맵)\]\s*/, '').trim();
+        const synthetic = {
+          id: selected[0].id,
+          title: firstTitle + ' 외 ' + (selected.length - 1) + '건 통합',
+          folderId: selected[0].folderId || null,
+          content: selected.map((m) => '## ' + getDisplayTitle(m) + '\n' + (m.content || '')).join('\n\n')
+        };
+        state.isMultiSelectMode = false;
+        state.multiSelectedIds = {};
+        triggerSlideDeckCreation(synthetic, false);
+      });
+    });
+  }
+
+  function buildInstantCombinedSummaryMarkdown(selected, summaryTitle) {
+    const keyPointsByMemo = [];
+    const allMetrics = [];
+    const allActions = [];
+
+    selected.forEach((m, idx) => {
+      const mTitle = getDisplayTitle(m);
+      const lines = (m.content || '').replace(/\r\n/g, '\n').split('\n');
+      const highlights = [];
+
+      lines.forEach((rawLine) => {
+        const t = rawLine.trim();
+        if (!t || /^```/.test(t) || /^---+$/.test(t) || /^<!--/.test(t)) return;
+        if (/^#{2,3}\s+/.test(t) && highlights.length < 4) {
+          const h = stripMarkdownForPreview(t.replace(/^#{2,3}\s+/, ''));
+          if (h) highlights.push('**' + h + '**');
+          return;
+        }
+        const stripped = t.replace(/^[-*•]\s+/, '').replace(/^\d+\.\s+/, '').replace(/^>\s*/, '').trim();
+        const plain = stripped.replace(/\*\*/g, '').trim();
+        if (!plain) return;
+
+        if ((/^\[[ xX]\]\s+/.test(plain) || /^(실전\s*적용|실행|액션|체크|과제|할\s*일)\s*[:：]/.test(plain)) && allActions.length < 10) {
+          allActions.push(plain.replace(/^\[[ xX]\]\s+/, '') + ' *(' + mTitle + ')*');
+          return;
+        }
+        const kv = stripped.match(/^\*\*([^*]{1,22})\*\*\s*[:：]\s*(.+)$/);
+        if (kv && /[0-9%$₩만억배초분시간일월년+]/.test(kv[2]) && allMetrics.length < 10) {
+          allMetrics.push('- **' + kv[1].trim() + '**: ' + kv[2].replace(/\*\*/g, '').trim() + ' *(' + mTitle + ')*');
+        }
+        if (highlights.length < 4 && plain.length >= 8) {
+          const clean = stripMarkdownForPreview(plain);
+          if (clean) highlights.push(clean.length > 110 ? (clean.slice(0, 110).trim() + '…') : clean);
+        }
+      });
+
+      if (!highlights.length) highlights.push('*(본문 요약 항목 없음)*');
+      keyPointsByMemo.push('### ' + (idx + 1) + '. ' + mTitle + '\n' + highlights.map((h) => '- ' + h).join('\n'));
+    });
+
+    const out = [
+      '# ' + summaryTitle,
+      '',
+      '> 총 **' + selected.length + '개 메모**의 핵심 요점과 실행 과제를 통합 정리한 브리핑입니다.',
+      '',
+      '## 📌 메모별 핵심 요약',
+      keyPointsByMemo.join('\n\n')
+    ];
+    if (allMetrics.length > 0) {
+      out.push('', '## 📊 주요 수치 및 핵심 지표', allMetrics.join('\n'));
+    }
+    if (allActions.length > 0) {
+      out.push('', '## ✅ 통합 실행 체크리스트', allActions.map((a) => '- [ ] ' + a).join('\n'));
+    }
+    return out.join('\n');
+  }
+
+  function executeBulkCombinedSummary(selected, useMacAI) {
+    if (!selected || !selected.length) return;
+    if (useMacAI && !isSyncConfigured()) {
+      showToast('⚠️ Mac AI 원격 명령을 쓰려면 먼저 상단 ☁️ 클라우드 동기화를 연결해 주세요.');
+      return;
+    }
+    const firstTitle = getDisplayTitle(selected[0]).replace(/^\[(통합|통합 요약|슬라이드|마인드맵)\]\s*/, '').trim();
+    const summaryTitle = selected.length > 1
+      ? ('[통합 요약] ' + firstTitle + ' 외 ' + (selected.length - 1) + '건')
+      : ('[핵심 요약] ' + firstTitle);
+    const targetFolderId = selected[0].folderId || (state.selectedFilter.startsWith('folder:') ? state.selectedFilter.slice(7) : null);
+    const now = new Date().toISOString();
+
+    let bodyMd = buildInstantCombinedSummaryMarkdown(selected, summaryTitle);
+    if (useMacAI) {
+      const idList = selected.map((m) => m.id).join(',');
+      bodyMd = '<!-- REMOTE_CMD:COMBINED_SUMMARY:' + idList + ' -->\n\n' + bodyMd;
+    }
+
+    const created = {
+      id: newUUID(),
+      title: summaryTitle,
+      content: bodyMd,
+      folderId: targetFolderId,
+      theme: 'mint',
+      isStarred: false,
+      isTrashed: false,
+      fontSize: 14.0,
+      kind: 'aiSummary',
+      linkedMemoId: selected[0].id,
+      mindMapData: null,
+      slideDeckData: null,
+      createdAt: now,
+      updatedAt: now
+    };
+
+    state.memos.unshift(created);
+    state.selectedMemoId = created.id;
+    state.isMultiSelectMode = false;
+    state.multiSelectedIds = {};
+    if (isMobileLayout()) state.mobileView = 'detail';
+    schedulePersistAndSync([], [created.id]);
+    if (isSyncConfigured()) syncWithSupabase(false);
+    renderAll(false);
+    showToast(useMacAI
+      ? ('🖥️ Mac GDMemo에 ' + selected.length + '개 메모 AI 통합 요약 명령을 보냈습니다!')
+      : ('✨ ' + selected.length + '개 메모 통합 요약본이 생성되었습니다!'));
+  }
+
+  function openBulkSummarySheet() {
+    const selected = getSelectedMultiMemos();
+    if (!selected.length) return;
+    openSheet('✨ ' + selected.length + '개 메모 통합 요약', (body) => {
+      const hint = document.createElement('p');
+      hint.className = 'hint-box';
+      hint.style.marginBottom = '10px';
+      hint.textContent = '선택한 ' + selected.length + '개 메모의 핵심 내용, 수치, 실행 항목을 추출해 하나의 통합 요약 리포트(플레이북)로 만듭니다.';
+      body.appendChild(hint);
+
+      addSheetButton(body, '⚡ 모바일에서 즉시 통합 요약본 만들기', '1초 완성 · 오프라인 가능', false, () => {
+        executeBulkCombinedSummary(selected, false);
+      });
+      addSheetButton(body, '🖥️ Mac AI로 심층 통합 플레이북 요약 명령', 'Mac AI 정밀 합성', false, () => {
+        executeBulkCombinedSummary(selected, true);
+      });
     });
   }
 
@@ -3088,7 +3670,7 @@
   function renderDetailPane(preserveActiveInput) {
     const detailPane = document.getElementById('detail-pane');
     const listPane = document.getElementById('list-pane');
-    const isMobile = window.innerWidth < 820;
+    const isMobile = isMobileLayout();
 
     if (isMobile) {
       if (state.mobileView === 'detail' && state.selectedMemoId) {
@@ -3533,6 +4115,26 @@
     if (btnThemeDark) btnThemeDark.addEventListener('click', () => setAppTheme('dark'));
     if (btnTopTheme) btnTopTheme.addEventListener('click', () => setAppTheme(state.theme === 'dark' ? 'light' : 'dark'));
 
+    const btnForceShield = document.getElementById('btn-toggle-force-dark-shield');
+    if (btnForceShield) btnForceShield.addEventListener('click', toggleForceDarkShield);
+    const btnPortraitLock = document.getElementById('btn-toggle-portrait-lock');
+    if (btnPortraitLock) btnPortraitLock.addEventListener('click', togglePortraitLock);
+
+    const btnEnterMs = document.getElementById('btn-enter-multiselect');
+    const btnSelectAllMs = document.getElementById('btn-select-all-memos');
+    const btnExitMs = document.getElementById('btn-exit-multiselect');
+    const btnMsMerge = document.getElementById('btn-ms-merge');
+    const btnMsSummary = document.getElementById('btn-ms-summary');
+    const btnMsMove = document.getElementById('btn-ms-move');
+    const btnMsDelete = document.getElementById('btn-ms-delete');
+    if (btnEnterMs) btnEnterMs.addEventListener('click', toggleMultiSelectMode);
+    if (btnSelectAllMs) btnSelectAllMs.addEventListener('click', toggleSelectAllVisibleMemos);
+    if (btnExitMs) btnExitMs.addEventListener('click', exitMultiSelectMode);
+    if (btnMsMerge) btnMsMerge.addEventListener('click', openBulkMergeSheet);
+    if (btnMsSummary) btnMsSummary.addEventListener('click', openBulkSummarySheet);
+    if (btnMsMove) btnMsMove.addEventListener('click', openBulkMoveOrRestoreAction);
+    if (btnMsDelete) btnMsDelete.addEventListener('click', bulkDeleteSelectedMemos);
+
     const btnCreateSlides = document.getElementById('btn-create-slides');
     if (btnCreateSlides) {
       btnCreateSlides.addEventListener('click', () => {
@@ -3756,12 +4358,27 @@
       showToast('클라우드 연결이 해제되었습니다.');
     });
 
-    // Android Hardware Back Button friendly navigation
-    window.addEventListener('resize', () => renderDetailPane(true));
+    // Orientation & Resize Guards (Hardware-proof Portrait Lock on Galaxy)
+    const onOrientOrResize = () => {
+      applyOrientationLock();
+      renderDetailPane(true);
+    };
+    window.addEventListener('resize', onOrientOrResize);
+    window.addEventListener('orientationchange', () => setTimeout(onOrientOrResize, 40));
+    if (window.screen && window.screen.orientation && window.screen.orientation.addEventListener) {
+      window.screen.orientation.addEventListener('change', onOrientOrResize);
+    }
+    document.addEventListener('touchstart', () => {
+      if (state.portraitLock && isPhoneDevice() && window.screen && window.screen.orientation && window.screen.orientation.lock) {
+        window.screen.orientation.lock('portrait').catch(() => {});
+      }
+    }, { once: true, passive: true });
+
     window.addEventListener('online', () => { if (isSyncConfigured()) syncWithSupabase(false); });
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && isSyncConfigured()) {
-        syncWithSupabase(false);
+      if (document.visibilityState === 'visible') {
+        applyOrientationLock();
+        if (isSyncConfigured()) syncWithSupabase(false);
       }
     });
 
@@ -3784,10 +4401,12 @@
   // --- Boot ---
   function init() {
     loadStateFromStorage();
+    probeBrowserForcedDark();
     const onboardedFromQR = checkHashOnboarding();
     bindEvents();
+    applyOrientationLock();
 
-    if (!state.selectedMemoId && window.innerWidth >= 820) {
+    if (!state.selectedMemoId && !isMobileLayout()) {
       const first = getFilteredMemos()[0];
       if (first) state.selectedMemoId = first.id;
     }

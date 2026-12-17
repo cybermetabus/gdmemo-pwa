@@ -80,11 +80,105 @@ button, input, textarea {
   display: none !important;
 }
 
+/* Portrait Lock & Anti-Force-Dark Root Shell */
+.portrait-lock-shell {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-app);
+  color: var(--text-primary);
+}
+
+.portrait-lock-shell.counter-rot-ccw {
+  inset: auto;
+  top: 0;
+  left: 0;
+  width: 100dvh;
+  height: 100dvw;
+  transform-origin: 0 0;
+  transform: translateY(100dvh) rotate(-90deg);
+}
+
+.portrait-lock-shell.counter-rot-cw {
+  inset: auto;
+  top: 0;
+  left: 0;
+  width: 100dvh;
+  height: 100dvw;
+  transform-origin: 0 0;
+  transform: translateX(100dvw) rotate(90deg);
+}
+
+/* Samsung Internet / Blink Forced-Dark Counter-Inversion Shield:
+   Feeds dark pre-colors so browser DarkModeFilter skips darkening them,
+   then GPU compositor invert(1)+hue-rotate(180deg) renders pure #FFFFFF daylight white! */
+html[data-theme="light"][data-force-dark-shield="on"] {
+  --bg-app: #05070b;
+  --bg-surface: #000000;
+  --bg-elevated: #000000;
+  --bg-subtle: #0d1118;
+  --bg-code: #0a0e14;
+  --text-primary: #eceff6;
+  --text-secondary: #afb7c8;
+  --text-muted: #848da0;
+  --border-color: rgba(235, 240, 250, 0.14);
+  --accent: #5fa0ff;
+  --accent-soft: rgba(95, 160, 255, 0.18);
+  --danger: #ff7aa2;
+  --danger-soft: rgba(255, 122, 162, 0.18);
+  --success: #22b858;
+  --warning: #ff8538;
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.45);
+  background: #000000 !important;
+}
+
+html[data-theme="light"][data-force-dark-shield="on"] body {
+  background: #000000 !important;
+}
+
+html[data-theme="light"][data-force-dark-shield="on"] .portrait-lock-shell {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+html[data-theme="light"][data-force-dark-shield="on"] .slide-canvas-card.theme-consultingWhite {
+  --sl-bg-top: #000000;
+  --sl-bg-bot: #070a11;
+  --sl-card-fill: #000000;
+  --sl-card-stroke: #222a3a;
+  --sl-text-main: #eaeef7;
+  --sl-text-sub: #acb6ca;
+  --sl-accent: #5fa0ff;
+  --sl-accent-soft: rgba(95, 160, 255, 0.18);
+}
+
+/* Preserve true colors on solid primary buttons, theme bars/dots, dark slide themes, and raster images */
+html[data-theme="light"][data-force-dark-shield="on"] img,
+html[data-theme="light"][data-force-dark-shield="on"] .brand-badge,
+html[data-theme="light"][data-force-dark-shield="on"] .nav-row.active,
+html[data-theme="light"][data-force-dark-shield="on"] .fab-btn,
+html[data-theme="light"][data-force-dark-shield="on"] .primary-btn,
+html[data-theme="light"][data-force-dark-shield="on"] .primary-pill-btn,
+html[data-theme="light"][data-force-dark-shield="on"] .danger-pill-btn,
+html[data-theme="light"][data-force-dark-shield="on"] .filter-chip.active,
+html[data-theme="light"][data-force-dark-shield="on"] .memo-theme-bar,
+html[data-theme="light"][data-force-dark-shield="on"] .detail-theme-accent,
+html[data-theme="light"][data-force-dark-shield="on"] .theme-dot-btn,
+html[data-theme="light"][data-force-dark-shield="on"] .slide-canvas-card.theme-executiveNavy,
+html[data-theme="light"][data-force-dark-shield="on"] .slide-canvas-card.theme-graphiteDark,
+html[data-theme="light"][data-force-dark-shield="on"] .mm-root-node,
+html[data-theme="light"][data-force-dark-shield="on"] .mm-mobile-root-card,
+html[data-theme="light"][data-force-dark-shield="on"] .toast {
+  filter: invert(1) hue-rotate(180deg);
+}
+
 /* App Shell Layout */
 .app-shell {
   display: flex;
   width: 100%;
-  height: 100dvh;
+  height: 100%;
   overflow: hidden;
   position: relative;
 }
@@ -1301,17 +1395,17 @@ html[data-theme="dark"] .theme-seg-option.active {
   text-align: center;
 }
 
-/* Responsive Mobile (Galaxy Portrait < 820px) vs Split Tablet/Fold (>= 820px) */
-@media (max-width: 819px) {
+/* Responsive Mobile (Galaxy Portrait < 820px or Counter-Rotated Phone) vs Split Tablet/Fold */
+@media (max-width: 819px), (max-height: 580px) {
   .drawer-backdrop {
-    position: fixed;
+    position: absolute;
     inset: 0;
     background: rgba(0, 0, 0, 0.48);
     z-index: 35;
   }
 
   .sidebar-drawer {
-    position: fixed;
+    position: absolute;
     top: 0;
     bottom: 0;
     left: 0;
@@ -1331,7 +1425,7 @@ html[data-theme="dark"] .theme-seg-option.active {
   }
 
   .detail-pane {
-    position: fixed;
+    position: absolute;
     inset: 0;
     z-index: 30;
     width: 100%;
@@ -1342,7 +1436,7 @@ html[data-theme="dark"] .theme-seg-option.active {
   }
 }
 
-@media (min-width: 820px) {
+@media (min-width: 820px) and (min-height: 581px) {
   .mobile-only {
     display: none !important;
   }
@@ -1670,7 +1764,7 @@ html[data-theme="dark"] .theme-seg-option.active {
   gap: 12px;
 }
 
-@media (min-width: 700px) {
+@media (min-width: 700px) and (min-height: 581px) {
   .sl-body-grid.hybrid-split {
     display: grid;
     grid-template-columns: 1.08fr 0.92fr;
@@ -2135,6 +2229,185 @@ html[data-theme="dark"] .theme-seg-option.active {
   border-radius: 12px;
   background: #000000;
   border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+/* v3.3 — Drawer Quick Settings & Multi-Select Memo Action Dock */
+.drawer-sub-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.mini-setting-pill {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mini-setting-pill.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.select-mode-chip-btn {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.select-mode-chip-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.multiselect-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border-color);
+  gap: 8px;
+}
+
+.ms-top-btn {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ms-top-btn.done {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+html[data-theme="light"][data-force-dark-shield="on"] .ms-top-btn.done,
+html[data-theme="light"][data-force-dark-shield="on"] .memo-select-check.checked {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+.ms-count-badge {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.memo-select-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 10px;
+  padding-right: 2px;
+}
+
+.memo-select-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--text-muted);
+  background: var(--bg-surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 900;
+  color: transparent;
+  transition: all 0.12s ease;
+}
+
+.memo-select-check.checked {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.memo-card.multi-checked {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.multiselect-action-dock {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: calc(10px + var(--safe-bottom));
+  z-index: 28;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  padding: 8px;
+  border-radius: 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-lg);
+}
+
+.ms-dock-btn {
+  border: none;
+  border-radius: 11px;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  padding: 8px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.ms-dock-btn:active {
+  transform: scale(0.97);
+}
+
+.ms-dock-btn.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.ms-dock-btn:disabled {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.ms-dock-icon {
+  font-size: 17px;
+  line-height: 1;
+}
+
+.ms-dock-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.memo-list-container.with-ms-dock {
+  padding-bottom: 96px;
 }
 
 .capture-zoom-scroll img {

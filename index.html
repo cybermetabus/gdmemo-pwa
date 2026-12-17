@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
+  <div id="portrait-lock-shell" class="portrait-lock-shell">
   <div id="app" class="app-shell">
     <!-- Left Folder Drawer / Sidebar -->
     <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
@@ -55,6 +56,10 @@
           <button id="btn-theme-light" type="button" class="theme-seg-option">☀️ 밝은 모드</button>
           <button id="btn-theme-dark" type="button" class="theme-seg-option">🌙 다크 모드</button>
         </div>
+        <div class="drawer-sub-toggles">
+          <button id="btn-toggle-force-dark-shield" type="button" class="mini-setting-pill hidden" title="삼성 인터넷 등 브라우저의 강제 다크 반전을 역보정해 진짜 밝은 화이트 화면을 표시합니다.">🔆 강제다크 역보정: 켜짐</button>
+          <button id="btn-toggle-portrait-lock" type="button" class="mini-setting-pill" title="스마트폰을 옆으로 눕혀도 가로 모드로 돌아가지 않도록 세로 화면을 고정합니다.">🔒 세로 고정: 켜짐</button>
+        </div>
         <button id="btn-open-sync-modal-drawer" class="sync-footer-btn">
           <span id="drawer-sync-dot" class="sync-dot gray"></span>
           <span id="drawer-sync-label">클라우드 동기화 설정</span>
@@ -89,13 +94,41 @@
 
         <div class="quick-chips-row">
           <div id="quick-filter-chips" class="chips-scroll"></div>
-          <button id="btn-cycle-sort" class="sort-chip-btn" title="정렬 기준 변경">수정일 ↓</button>
+          <button id="btn-cycle-sort" type="button" class="sort-chip-btn" title="정렬 기준 변경">수정일 ↓</button>
+          <button id="btn-enter-multiselect" type="button" class="select-mode-chip-btn" title="메모 여러 개 선택 (길게 눌러도 선택 가능)">☑ 선택</button>
         </div>
 
         <div id="subfolder-bar" class="subfolder-bar hidden"></div>
       </div>
 
+      <!-- Multi-Select Header Bar -->
+      <div id="multiselect-top-bar" class="multiselect-top-bar hidden">
+        <button id="btn-select-all-memos" type="button" class="ms-top-btn">전체 선택</button>
+        <span id="multiselect-count-label" class="ms-count-badge">0개 선택됨</span>
+        <button id="btn-exit-multiselect" type="button" class="ms-top-btn done">완료</button>
+      </div>
+
       <div id="memo-list-container" class="memo-list-container"></div>
+
+      <!-- Galaxy One UI Multi-Select Bottom Action Dock -->
+      <div id="multiselect-action-dock" class="multiselect-action-dock hidden">
+        <button id="btn-ms-merge" type="button" class="ms-dock-btn">
+          <span class="ms-dock-icon">🔗</span>
+          <span class="ms-dock-label">메모 통합</span>
+        </button>
+        <button id="btn-ms-summary" type="button" class="ms-dock-btn">
+          <span class="ms-dock-icon">✨</span>
+          <span class="ms-dock-label">통합 요약</span>
+        </button>
+        <button id="btn-ms-move" type="button" class="ms-dock-btn">
+          <span id="ms-move-icon" class="ms-dock-icon">📁</span>
+          <span id="ms-move-label" class="ms-dock-label">폴더 이동</span>
+        </button>
+        <button id="btn-ms-delete" type="button" class="ms-dock-btn danger">
+          <span class="ms-dock-icon">🗑️</span>
+          <span id="ms-delete-label" class="ms-dock-label">일괄 삭제</span>
+        </button>
+      </div>
 
       <!-- Galaxy One UI Bottom-Right Floating New Memo Button -->
       <button id="fab-new-memo" class="fab-btn" aria-label="새 메모 작성">
@@ -260,6 +293,7 @@
 
   <!-- Toast Feedback -->
   <div id="toast" class="toast hidden"></div>
+  </div>
 
   <script src="./app.js"></script>
 </body>
