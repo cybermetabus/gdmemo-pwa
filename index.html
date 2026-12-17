@@ -109,8 +109,9 @@
           <span>목록</span>
         </button>
 
-        <!-- Mode Segmented Toggle: Default Markdown View vs Raw Edit -->
+        <!-- Mode Segmented Toggle: Dynamic Visual Studio (Slide / MindMap) + Markdown View + Raw Edit -->
         <div class="mode-segmented" role="tablist" aria-label="메모 보기 모드">
+          <button id="btn-mode-visual" class="mode-seg-btn hidden" role="tab">슬라이드 뷰</button>
           <button id="btn-mode-markdown" class="mode-seg-btn active" role="tab">마크다운 보기</button>
           <button id="btn-mode-raw" class="mode-seg-btn" role="tab">원문·편집</button>
         </div>
@@ -145,7 +146,7 @@
       <div id="detail-empty-state" class="detail-empty-state hidden">
         <div class="empty-icon">📝</div>
         <div class="empty-title">메모를 선택하거나 새로 작성하세요</div>
-        <div class="empty-sub">맥에서 작성한 마크다운 대본, 체크리스트, 플레이북이 실시간으로 동기화됩니다.</div>
+        <div class="empty-sub">맥에서 작성한 마크다운 대본, 체크리스트, 플레이북, 슬라이드 덱, 마인드맵이 실시간으로 동기화됩니다.</div>
       </div>
 
       <!-- Active Memo Content Area -->
@@ -154,7 +155,13 @@
 
         <input id="memo-title-input" class="memo-title-input" type="text" placeholder="메모 제목을 입력하세요" autocomplete="off" />
 
-        <!-- Rendered Markdown Document View (Default) -->
+        <!-- Interactive Slide Deck Studio View (Galaxy Touch Swipe + 3 Themes + Hybrid/Vector/Capture) -->
+        <section id="slide-deck-view" class="slide-studio-wrap hidden"></section>
+
+        <!-- Interactive Mind Map Studio View (Galaxy Pan/Zoom SVG Bezier Canvas + Collapsible Card Tree) -->
+        <section id="mind-map-view" class="mindmap-studio-wrap hidden"></section>
+
+        <!-- Rendered Markdown Document View (Default for Notes / Playbooks / Transcripts) -->
         <article id="markdown-render-view" class="markdown-doc-view"></article>
 
         <!-- Raw Markdown Source Editor -->
@@ -181,6 +188,19 @@
         </footer>
       </div>
     </main>
+  </div>
+
+  <!-- Full-Resolution Capture Lightbox Modal -->
+  <div id="capture-zoom-backdrop" class="modal-backdrop capture-zoom-backdrop hidden">
+    <div class="capture-zoom-card">
+      <div class="capture-zoom-header">
+        <span id="capture-zoom-caption">원본 도표 캡처</span>
+        <button id="btn-close-capture-zoom" type="button" class="icon-btn" style="color:#fff;">✕</button>
+      </div>
+      <div class="capture-zoom-scroll">
+        <img id="capture-zoom-img" src="" alt="원본 도표 캡처" />
+      </div>
+    </div>
   </div>
 
   <!-- Action Bottom Sheet (Memo Options / Folder Move / Folder Manage) -->
