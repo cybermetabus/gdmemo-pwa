@@ -135,6 +135,8 @@
     portraitLock: true,
     isMultiSelectMode: false,
     multiSelectedIds: {},
+    isFolderSelectMode: false,
+    selectedFolderIds: {},
     lastTypingAt: 0,
     deferredInstallPrompt: null,
     sync: {
@@ -1464,6 +1466,25 @@
       smartEl.appendChild(row);
     });
 
+    const validFolderIdSet = new Set(state.folders.map((f) => f.id));
+    Object.keys(state.selectedFolderIds).forEach((id) => {
+      if (!validFolderIdSet.has(id)) delete state.selectedFolderIds[id];
+    });
+    const selectedFolderCount = Object.keys(state.selectedFolderIds).length;
+    const toggleFolderSelBtn = document.getElementById('btn-toggle-folder-select');
+    const folderSelBar = document.getElementById('folder-select-bar');
+    if (toggleFolderSelBtn) {
+      toggleFolderSelBtn.classList.toggle('active', Boolean(state.isFolderSelectMode));
+      toggleFolderSelBtn.textContent = state.isFolderSelectMode ? '✓ 선택 중' : '📂 이동·선택';
+    }
+    if (folderSelBar) {
+      folderSelBar.classList.toggle('hidden', !state.isFolderSelectMode);
+      const fCnt = document.getElementById('folder-select-count');
+      if (fCnt) fCnt.textContent = selectedFolderCount + '개 폴더 선택됨';
+      const fMoveBtn = document.getElementById('btn-move-selected-folders');
+      if (fMoveBtn) fMoveBtn.disabled = selectedFolderCount < 1;
+    }
+
     const treeEl = document.getElementById('folder-tree');
     treeEl.innerHTML = '';
     const roots = getChildFolders(null);
@@ -1479,10 +1500,13 @@
         const children = getChildFolders(folder.id);
         const isExpanded = state.expandedFolders[folder.id] !== false;
         const filterKey = 'folder:' + folder.id;
-        const isActive = state.selectedFilter === filterKey;
+        const isChecked = Boolean(state.selectedFolderIds[folder.id]);
+        const isActive = !state.isFolderSelectMode && state.selectedFilter === filterKey;
 
         const row = document.createElement('div');
-        row.className = 'nav-row' + (isActive ? ' active' : '');
+        row.className = 'nav-row' +
+          (isActive ? ' active' : '') +
+          (state.isFolderSelectMode && isChecked ? ' folder-checked' : '');
         row.style.paddingLeft = (10 + depth * 14) + 'px';
 
         const chev = document.createElement('button');
@@ -1496,6 +1520,14 @@
           persistUINow();
           renderSidebar();
         });
+        row.appendChild(chev);
+
+        if (state.isFolderSelectMode) {
+          const checkDot = document.createElement('span');
+          checkDot.className = 'folder-check-dot' + (isChecked ? ' checked' : '');
+          checkDot.textContent = '✓';
+          row.appendChild(checkDot);
+        }
 
         const iconSpan = document.createElement('span');
         iconSpan.textContent = '📁';
@@ -1505,7 +1537,6 @@
         titleSpan.textContent = folder.name;
 
         const count = getMemoCountForFilter(filterKey);
-        row.appendChild(chev);
         row.appendChild(iconSpan);
         row.appendChild(titleSpan);
         if (count > 0) {
@@ -1519,13 +1550,51 @@
         moreBtn.type = 'button';
         moreBtn.className = 'folder-more-btn';
         moreBtn.textContent = '⋯';
+        moreBtn.title = '폴더 이동 · 순서 · 관리';
         moreBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           openFolderManageSheet(folder);
         });
         row.appendChild(moreBtn);
 
-        row.addEventListener('click', () => {
+        // Long-press on folder row opens Folder Move/Manage menu directly
+        let fPressTimer = null;
+        let fStartX = 0;
+        let fStartY = 0;
+        let fLongPressed = false;
+        row.addEventListener('touchstart', (e) => {
+          if (state.isFolderSelectMode || !e.touches || e.touches.length !== 1) return;
+          fStartX = e.touches[0].clientX;
+          fStartY = e.touches[0].clientY;
+          fLongPressed = false;
+          fPressTimer = setTimeout(() => {
+            fLongPressed = true;
+            if (navigator.vibrate) { try { navigator.vibrate(18); } catch (_) {} }
+            openFolderManageSheet(folder);
+          }, 430);
+        }, { passive: true });
+        row.addEventListener('touchmove', (e) => {
+          if (!fPressTimer || !e.touches || !e.touches.length) return;
+          if (Math.hypot(e.touches[0].clientX - fStartX, e.touches[0].clientY - fStartY) > 10) {
+            clearTimeout(fPressTimer);
+            fPressTimer = null;
+          }
+        }, { passive: true });
+        row.addEventListener('touchend', () => { if (fPressTimer) { clearTimeout(fPressTimer); fPressTimer = null; } });
+        row.addEventListener('touchcancel', () => { if (fPressTimer) { clearTimeout(fPressTimer); fPressTimer = null; } });
+
+        row.addEventListener('click', (e) => {
+          if (fLongPressed) {
+            fLongPressed = false;
+            e.preventDefault();
+            return;
+          }
+          if (state.isFolderSelectMode) {
+            if (state.selectedFolderIds[folder.id]) delete state.selectedFolderIds[folder.id];
+            else state.selectedFolderIds[folder.id] = true;
+            renderSidebar();
+            return;
+          }
           state.selectedFilter = filterKey;
           state.mobileView = 'list';
           closeDrawer();
@@ -1562,9 +1631,21 @@
         breadEl.textContent = getFolderBreadcrumb(folder.id);
         breadEl.classList.remove('hidden');
       }
-      const kids = getChildFolders(fid);
-      if (kids.length > 0) {
+      if (folder) {
         subBar.classList.remove('hidden');
+        if (folder.parentId) {
+          const upFolder = getFolder(folder.parentId);
+          const upBtn = document.createElement('button');
+          upBtn.type = 'button';
+          upBtn.className = 'subfolder-pill';
+          upBtn.textContent = '⬆️ ' + (upFolder ? upFolder.name : '상위 폴더');
+          upBtn.addEventListener('click', () => {
+            state.selectedFilter = upFolder ? ('folder:' + upFolder.id) : 'all';
+            renderAll(false);
+          });
+          subBar.appendChild(upBtn);
+        }
+        const kids = getChildFolders(fid);
         kids.forEach((sub) => {
           const btn = document.createElement('button');
           btn.type = 'button';
@@ -1576,6 +1657,12 @@
           });
           subBar.appendChild(btn);
         });
+        const managePill = document.createElement('button');
+        managePill.type = 'button';
+        managePill.className = 'subfolder-pill action-pill';
+        managePill.textContent = '📂 폴더 이동·관리';
+        managePill.addEventListener('click', () => openFolderManageSheet(folder));
+        subBar.appendChild(managePill);
       }
     }
 
@@ -1715,6 +1802,19 @@
       title.className = 'memo-card-title';
       title.textContent = getDisplayTitle(memo);
       titleRow.appendChild(title);
+
+      if (!state.isMultiSelectMode) {
+        const cardMenuBtn = document.createElement('button');
+        cardMenuBtn.type = 'button';
+        cardMenuBtn.className = 'memo-card-more-btn';
+        cardMenuBtn.textContent = '⋯';
+        cardMenuBtn.title = '폴더 이동 · 메모 메뉴';
+        cardMenuBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openMemoOptionsSheet(memo);
+        });
+        titleRow.appendChild(cardMenuBtn);
+      }
 
       const snippet = document.createElement('div');
       snippet.className = 'memo-card-snippet';
@@ -3974,8 +4074,213 @@
     });
   }
 
+  // --- Folder Hierarchy Move, Multi-Folder Move & Sibling Reorder ---
+  function canMoveFolderToParent(folderId, targetParentId) {
+    if (!folderId) return false;
+    if (!targetParentId) return true;
+    const blocked = getAllDescendantFolderIds(folderId);
+    return !blocked.has(String(targetParentId).toLowerCase());
+  }
+
+  function normalizeTopLevelMovingFolders(foldersList) {
+    const movingSet = new Set(foldersList.map((f) => f.id.toLowerCase()));
+    return foldersList.filter((f) => {
+      let cur = f.parentId;
+      const visited = new Set();
+      while (cur && !visited.has(cur.toLowerCase())) {
+        const low = cur.toLowerCase();
+        if (movingSet.has(low)) return false;
+        visited.add(low);
+        const pf = getFolder(cur);
+        cur = pf ? pf.parentId : null;
+      }
+      return true;
+    });
+  }
+
+  function moveFoldersToParent(foldersToMove, targetParentId) {
+    const topFolders = normalizeTopLevelMovingFolders(foldersToMove || [])
+      .filter((f) => canMoveFolderToParent(f.id, targetParentId));
+    if (!topFolders.length) {
+      showToast('⚠️ 선택한 폴더의 하위 폴더 안으로는 이동할 수 없습니다.');
+      return;
+    }
+    const targetLow = targetParentId ? String(targetParentId).toLowerCase() : null;
+    const allAlreadyThere = topFolders.every((f) => {
+      const curLow = f.parentId ? String(f.parentId).toLowerCase() : null;
+      return curLow === targetLow;
+    });
+    if (allAlreadyThere) {
+      showToast('이미 해당 위치에 있는 폴더입니다.');
+      return;
+    }
+
+    const movingLowSet = new Set(topFolders.map((f) => f.id.toLowerCase()));
+    const existingSiblings = getChildFolders(targetParentId || null)
+      .filter((s) => !movingLowSet.has(s.id.toLowerCase()));
+    const ordered = existingSiblings.concat(topFolders);
+    const now = new Date().toISOString();
+    const touchedIds = [];
+
+    ordered.forEach((f, idx) => {
+      const nextRank = idx * 10;
+      const isMoved = movingLowSet.has(f.id.toLowerCase());
+      if (isMoved || f.sortOrder !== nextRank) {
+        if (isMoved) f.parentId = targetParentId || null;
+        f.sortOrder = nextRank;
+        f.updatedAt = now;
+        touchedIds.push(f.id);
+      }
+    });
+
+    if (targetParentId) {
+      let cur = targetParentId;
+      const seen = new Set();
+      while (cur && !seen.has(cur.toLowerCase())) {
+        seen.add(cur.toLowerCase());
+        const pf = getFolder(cur);
+        if (pf) state.expandedFolders[pf.id] = true;
+        cur = pf ? pf.parentId : null;
+      }
+    }
+
+    state.isFolderSelectMode = false;
+    state.selectedFolderIds = {};
+    persistUINow();
+    schedulePersistAndSync(touchedIds, []);
+    if (isSyncConfigured()) syncWithSupabase(false);
+    renderAll(true);
+
+    const destName = targetParentId ? ('"' + (getFolder(targetParentId)?.name || '상위 폴더') + '" 하위') : '최상위(루트)';
+    const subject = topFolders.length === 1 ? ('"' + topFolders[0].name + '" 폴더') : (topFolders.length + '개 폴더');
+    showToast('📂 ' + subject + '를 ' + destName + '(으)로 이동했습니다.');
+  }
+
+  function reorderFolderAmongSiblings(folder, delta) {
+    if (!folder) return;
+    const siblings = getChildFolders(folder.parentId || null);
+    const idx = siblings.findIndex((s) => s.id.toLowerCase() === folder.id.toLowerCase());
+    const targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= siblings.length) return;
+
+    const swapped = siblings.slice();
+    const tmp = swapped[idx];
+    swapped[idx] = swapped[targetIdx];
+    swapped[targetIdx] = tmp;
+
+    const now = new Date().toISOString();
+    const touchedIds = [];
+    swapped.forEach((f, i) => {
+      const nextRank = i * 10;
+      if (f.sortOrder !== nextRank || f.id === folder.id) {
+        f.sortOrder = nextRank;
+        f.updatedAt = now;
+        touchedIds.push(f.id);
+      }
+    });
+
+    schedulePersistAndSync(touchedIds, []);
+    if (isSyncConfigured()) syncWithSupabase(false);
+    renderAll(true);
+    showToast((delta < 0 ? '⬆️ ' : '⬇️ ') + '"' + folder.name + '" 폴더 순서를 변경했습니다.');
+  }
+
+  function openFolderParentPickerSheet(foldersToMove) {
+    const topFolders = normalizeTopLevelMovingFolders(foldersToMove || []);
+    if (!topFolders.length) return;
+    const isSingle = topFolders.length === 1;
+    const singleFolder = topFolders[0];
+    const sheetTitle = isSingle
+      ? ('📂 "' + singleFolder.name + '" 폴더 위치 이동')
+      : ('📂 ' + topFolders.length + '개 폴더 일괄 위치 이동');
+
+    const blockedIds = new Set();
+    topFolders.forEach((f) => {
+      getAllDescendantFolderIds(f.id).forEach((dId) => blockedIds.add(dId));
+    });
+
+    openSheet(sheetTitle, (body) => {
+      const hint = document.createElement('p');
+      hint.className = 'hint-box';
+      hint.style.marginBottom = '10px';
+      hint.textContent = isSingle
+        ? ('현재 위치: ' + (singleFolder.parentId ? ('📁 ' + getFolderBreadcrumb(singleFolder.parentId) + ' 하위') : '🏠 최상위(루트) 폴더'))
+        : ('선택한 ' + topFolders.length + '개 폴더(하위 폴더·메모 포함)를 이동할 상위 위치를 선택하세요.');
+      body.appendChild(hint);
+
+      const allAtRoot = topFolders.every((f) => !f.parentId);
+      addSheetButton(body, '🏠 최상위(루트) 폴더로 이동', allAtRoot ? '✓ 현재 위치' : '가장 바깥 계층', false, () => {
+        moveFoldersToParent(topFolders, null);
+      });
+
+      flattenFolders(null, 0).forEach((item) => {
+        if (blockedIds.has(item.folder.id.toLowerCase())) return;
+        const prefix = item.depth > 0 ? '　'.repeat(item.depth) + '↳ ' : '';
+        const isCurrentParent = isSingle && singleFolder.parentId && singleFolder.parentId.toLowerCase() === item.folder.id.toLowerCase();
+        addSheetButton(body, prefix + '📁 ' + item.folder.name, isCurrentParent ? '✓ 현재 상위' : '이 안으로 이동', false, () => {
+          moveFoldersToParent(topFolders, item.folder.id);
+        });
+      });
+
+      addSheetButton(body, '＋ 새 상위 폴더 만들어 그 안으로 이동...', '', false, () => {
+        const name = window.prompt('새 상위 폴더 이름:', '새 폴더');
+        if (!name || !name.trim()) return;
+        const now = new Date().toISOString();
+        const newParent = {
+          id: newUUID(),
+          name: name.trim(),
+          parentId: null,
+          sortOrder: getChildFolders(null).length * 10,
+          createdAt: now,
+          updatedAt: now
+        };
+        state.folders.push(newParent);
+        schedulePersistAndSync([newParent.id], []);
+        moveFoldersToParent(topFolders, newParent.id);
+      });
+    });
+  }
+
+  function toggleFolderSelectMode() {
+    if (state.isFolderSelectMode) {
+      state.isFolderSelectMode = false;
+      state.selectedFolderIds = {};
+    } else {
+      state.isFolderSelectMode = true;
+      state.selectedFolderIds = {};
+    }
+    renderSidebar();
+  }
+
+  function openMoveSelectedFoldersAction() {
+    const selected = state.folders.filter((f) => Boolean(state.selectedFolderIds[f.id]));
+    if (!selected.length) {
+      showToast('이동할 폴더를 먼저 선택해 주세요.');
+      return;
+    }
+    openFolderParentPickerSheet(selected);
+  }
+
   function openFolderManageSheet(folder) {
-    openSheet('📁 "' + folder.name + '" 폴더 관리', (body) => {
+    if (!folder) return;
+    const siblings = getChildFolders(folder.parentId || null);
+    const sibIdx = siblings.findIndex((s) => s.id.toLowerCase() === folder.id.toLowerCase());
+    const parentLabel = folder.parentId ? ('상위: ' + (getFolder(folder.parentId)?.name || '')) : '최상위 폴더';
+
+    openSheet('📁 "' + folder.name + '" 폴더 이동 · 관리', (body) => {
+      addSheetButton(body, '📂 폴더 위치 이동 (상위 폴더 변경 / 최상위로)...', parentLabel, false, () => {
+        openFolderParentPickerSheet([folder]);
+      });
+      if (sibIdx > 0) {
+        addSheetButton(body, '⬆️ 폴더 순서 위로 이동', (sibIdx + 1) + ' / ' + siblings.length, false, () => {
+          reorderFolderAmongSiblings(folder, -1);
+        });
+      }
+      if (sibIdx >= 0 && sibIdx < siblings.length - 1) {
+        addSheetButton(body, '⬇️ 폴더 순서 아래로 이동', (sibIdx + 1) + ' / ' + siblings.length, false, () => {
+          reorderFolderAmongSiblings(folder, 1);
+        });
+      }
       addSheetButton(body, '＋ 안에 하위 폴더 만들기', '', false, () => {
         createFolderPrompt(folder.id);
       });
@@ -4106,6 +4411,13 @@
     document.getElementById('drawer-backdrop').addEventListener('click', closeDrawer);
 
     document.getElementById('btn-new-root-folder').addEventListener('click', () => createFolderPrompt(null));
+    const btnToggleFolderSel = document.getElementById('btn-toggle-folder-select');
+    const btnMoveSelFolders = document.getElementById('btn-move-selected-folders');
+    const btnCancelFolderSel = document.getElementById('btn-cancel-folder-select');
+    if (btnToggleFolderSel) btnToggleFolderSel.addEventListener('click', toggleFolderSelectMode);
+    if (btnMoveSelFolders) btnMoveSelFolders.addEventListener('click', openMoveSelectedFoldersAction);
+    if (btnCancelFolderSel) btnCancelFolderSel.addEventListener('click', toggleFolderSelectMode);
+
     document.getElementById('fab-new-memo').addEventListener('click', createNewMemo);
 
     const btnThemeLight = document.getElementById('btn-theme-light');

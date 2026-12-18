@@ -2415,3 +2415,122 @@ html[data-theme="light"][data-force-dark-shield="on"] .memo-select-check.checked
   width: 100%;
   height: auto;
 }
+
+/* v3.4 — Mobile Folder Hierarchy Move, Multi-Folder Select & Quick List Move */
+.drawer-folder-header-btns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mini-action-btn.active {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.folder-select-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 4px 10px 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border-color);
+}
+
+.folder-select-count {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.folder-select-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.folder-sel-action-btn {
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.folder-sel-action-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.folder-sel-action-btn:disabled {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.folder-check-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.8px solid var(--text-muted);
+  background: var(--bg-surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 900;
+  color: transparent;
+  flex-shrink: 0;
+  margin-right: 4px;
+}
+
+.folder-check-dot.checked {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.nav-row.folder-checked {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.subfolder-pill.action-pill {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+
+.memo-card-more-btn {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.memo-card-more-btn:active {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+html[data-theme="light"][data-force-dark-shield="on"] .mini-action-btn.active,
+html[data-theme="light"][data-force-dark-shield="on"] .folder-sel-action-btn.primary,
+html[data-theme="light"][data-force-dark-shield="on"] .folder-check-dot.checked {
+  filter: invert(1) hue-rotate(180deg);
+}
+

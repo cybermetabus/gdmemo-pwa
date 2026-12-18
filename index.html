@@ -46,7 +46,17 @@
 
         <div class="section-header-row">
           <span class="section-caption">중첩 폴더</span>
-          <button id="btn-new-root-folder" class="mini-action-btn">+ 새 폴더</button>
+          <div class="drawer-folder-header-btns">
+            <button id="btn-toggle-folder-select" type="button" class="mini-action-btn" title="여러 폴더를 선택해 한 번에 위치 이동">📂 이동·선택</button>
+            <button id="btn-new-root-folder" type="button" class="mini-action-btn">+ 새 폴더</button>
+          </div>
+        </div>
+        <div id="folder-select-bar" class="folder-select-bar hidden">
+          <span id="folder-select-count" class="folder-select-count">0개 폴더 선택</span>
+          <div class="folder-select-actions">
+            <button id="btn-move-selected-folders" type="button" class="folder-sel-action-btn primary">📂 위치 이동</button>
+            <button id="btn-cancel-folder-select" type="button" class="folder-sel-action-btn">완료</button>
+          </div>
         </div>
         <div id="folder-tree" class="folder-tree"></div>
       </div>
