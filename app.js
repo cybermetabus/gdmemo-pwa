@@ -128,6 +128,12 @@
     selectedMindMapNodeId: null,
     expandedFolders: {},
     searchQuery: '',
+    searchScope: 'all', // 'all' ('모든 메모') | 'selected' ('선택 메모')
+    searchScopePopoverOpen: false,
+    detailSearchDocked: false,
+    activeSearchHitIndex: 0,
+    activeDocTotalHits: 0,
+    shouldScrollToHit: false,
     sortIndex: 0,
     theme: 'dark', // 'dark' | 'light'
     forceDarkShield: 'auto', // 'auto' | 'on' | 'off'
@@ -852,31 +858,122 @@
     return 0;
   }
 
-  function getFilteredMemos() {
-    let list = [];
-    if (state.selectedFilter === 'trash') {
-      list = state.memos.filter((m) => m.isTrashed);
-    } else {
-      const active = state.memos.filter((m) => !m.isTrashed);
-      if (state.selectedFilter === 'all') list = active;
-      else if (state.selectedFilter === 'starred') list = active.filter((m) => m.isStarred);
-      else if (state.selectedFilter === 'uncategorized') list = active.filter((m) => !m.folderId);
-      else if (state.selectedFilter.startsWith('folder:')) {
-        const fid = state.selectedFilter.slice(7);
-        const valid = getAllDescendantFolderIds(fid);
-        list = active.filter((m) => m.folderId && valid.has(m.folderId.toLowerCase()));
-      } else {
-        list = active;
-      }
+  function getSearchableMemoText(memo) {
+    if (!memo) return '';
+    const parts = [memo.title || '', memo.content || ''];
+    if (memo.slideDeckData && Array.isArray(memo.slideDeckData.slides)) {
+      parts.push(memo.slideDeckData.deckTitle || '', memo.slideDeckData.deckSubtitle || '');
+      memo.slideDeckData.slides.forEach((s) => {
+        parts.push(s.categoryTag || '', s.headlineTitle || '', s.governingTakeaway || '', s.businessActionTip || '');
+        if (Array.isArray(s.keyBullets)) parts.push(s.keyBullets.join(' '));
+      });
     }
+    if (memo.mindMapData && memo.mindMapData.root) {
+      const walk = (n) => {
+        parts.push(n.title || '', n.subtitle || '');
+        if (Array.isArray(n.children)) n.children.forEach(walk);
+      };
+      walk(memo.mindMapData.root);
+    }
+    return parts.join('\n');
+  }
 
+  function countMemoOccurrences(memo, rawQuery) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!memo || !q) return 0;
+    const hay = getSearchableMemoText(memo).toLowerCase();
+    let count = 0;
+    let pos = 0;
+    while (pos < hay.length) {
+      const idx = hay.indexOf(q, pos);
+      if (idx === -1) break;
+      count++;
+      pos = idx + Math.max(1, q.length);
+    }
+    return count;
+  }
+
+  function getSearchContextSnippet(memo, rawQuery) {
+    const q = String(rawQuery || '').trim();
+    if (!q) return getPreviewSnippet(memo);
+    const flat = (memo.content || '').replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ').trim();
+    const low = flat.toLowerCase();
+    const idx = low.indexOf(q.toLowerCase());
+    if (idx !== -1) {
+      const start = Math.max(0, idx - 26);
+      const end = Math.min(flat.length, idx + q.length + 48);
+      return (start > 0 ? '…' : '') + flat.slice(start, end).trim() + (end < flat.length ? '…' : '');
+    }
+    return getPreviewSnippet(memo);
+  }
+
+  function highlightEscapedTextHtml(text, rawQuery) {
+    const q = String(rawQuery || '').trim();
+    if (!q) return escapeHtml(text);
+    const src = String(text || '');
+    const lowSrc = src.toLowerCase();
+    const lowQ = q.toLowerCase();
+    let out = '';
+    let pos = 0;
+    while (pos < src.length) {
+      const idx = lowSrc.indexOf(lowQ, pos);
+      if (idx === -1) {
+        out += escapeHtml(src.slice(pos));
+        break;
+      }
+      out += escapeHtml(src.slice(pos, idx));
+      out += '<mark class="search-hit">' + escapeHtml(src.slice(idx, idx + q.length)) + '</mark>';
+      pos = idx + Math.max(1, q.length);
+    }
+    return out;
+  }
+
+  function getEffectiveSelectedScopeIds() {
+    const multiIds = Object.keys(state.multiSelectedIds).filter((id) => Boolean(state.multiSelectedIds[id]));
+    if (state.isMultiSelectMode && multiIds.length > 0) return multiIds;
+    if (state.selectedMemoId) return [state.selectedMemoId];
+    return [];
+  }
+
+  function getBaseFilterMemos() {
+    if (state.selectedFilter === 'trash') {
+      return state.memos.filter((m) => m.isTrashed);
+    }
+    const active = state.memos.filter((m) => !m.isTrashed);
+    if (state.selectedFilter === 'all') return active;
+    if (state.selectedFilter === 'starred') return active.filter((m) => m.isStarred);
+    if (state.selectedFilter === 'uncategorized') return active.filter((m) => !m.folderId);
+    if (state.selectedFilter.startsWith('folder:')) {
+      const fid = state.selectedFilter.slice(7);
+      const valid = getAllDescendantFolderIds(fid);
+      return active.filter((m) => m.folderId && valid.has(m.folderId.toLowerCase()));
+    }
+    return active;
+  }
+
+  function getFilteredMemos() {
     const q = (state.searchQuery || '').trim().toLowerCase();
-    if (q) {
-      list = list.filter((m) =>
-        (m.title || '').toLowerCase().includes(q) ||
-        (m.content || '').toLowerCase().includes(q) ||
+    let list = [];
+
+    if (!q) {
+      list = getBaseFilterMemos();
+    } else if (state.searchScope === 'all') {
+      const pool = state.selectedFilter === 'trash'
+        ? state.memos.filter((m) => m.isTrashed)
+        : state.memos.filter((m) => !m.isTrashed);
+      list = pool.filter((m) =>
+        getSearchableMemoText(m).toLowerCase().includes(q) ||
         getFolderBreadcrumb(m.folderId).toLowerCase().includes(q)
       );
+    } else {
+      const targetIds = new Set(getEffectiveSelectedScopeIds());
+      const pool = (state.selectedFilter === 'trash'
+        ? state.memos.filter((m) => m.isTrashed)
+        : state.memos.filter((m) => !m.isTrashed)).filter((m) => targetIds.has(m.id));
+      list = pool.filter((m) => {
+        if (pool.length === 1 && m.id === state.selectedMemoId) return true;
+        return getSearchableMemoText(m).toLowerCase().includes(q);
+      });
     }
 
     const sortMode = SORT_MODES[state.sortIndex].id;
@@ -1798,9 +1895,14 @@
         titleRow.appendChild(badge);
       }
 
+      const activeQueryTrimmed = (state.searchQuery || '').trim();
       const title = document.createElement('div');
       title.className = 'memo-card-title';
-      title.textContent = getDisplayTitle(memo);
+      if (activeQueryTrimmed) {
+        title.innerHTML = highlightEscapedTextHtml(getDisplayTitle(memo), activeQueryTrimmed);
+      } else {
+        title.textContent = getDisplayTitle(memo);
+      }
       titleRow.appendChild(title);
 
       if (!state.isMultiSelectMode) {
@@ -1818,13 +1920,21 @@
 
       const snippet = document.createElement('div');
       snippet.className = 'memo-card-snippet';
-      snippet.textContent = getPreviewSnippet(memo);
+      if (activeQueryTrimmed) {
+        snippet.innerHTML = highlightEscapedTextHtml(getSearchContextSnippet(memo, activeQueryTrimmed), activeQueryTrimmed);
+      } else {
+        snippet.textContent = getPreviewSnippet(memo);
+      }
 
+      const hitCount = activeQueryTrimmed ? countMemoOccurrences(memo, activeQueryTrimmed) : 0;
       const meta = document.createElement('div');
       meta.className = 'memo-card-meta';
       meta.innerHTML =
         '<span class="memo-card-folder">📁 ' + escapeHtml(getFolderBreadcrumb(memo.folderId)) + '</span>' +
-        '<span>' + escapeHtml(formatShortDate(memo.updatedAt)) + '</span>';
+        '<span style="display:inline-flex;align-items:center;gap:6px;">' +
+          (hitCount > 0 ? '<span class="memo-hit-pill">' + hitCount + '곳 일치</span>' : '') +
+          '<span>' + escapeHtml(formatShortDate(memo.updatedAt)) + '</span>' +
+        '</span>';
 
       body.appendChild(titleRow);
       body.appendChild(snippet);
@@ -3884,21 +3994,36 @@
     mdView.classList.add('hidden');
     rawWrap.classList.add('hidden');
 
+    let activeSurfaceEl = null;
     if (activeTab === 'visual' && visualKind === 'slideDeck') {
       slideView.classList.remove('hidden');
       renderSlideDeckInto(slideView, memo);
+      activeSurfaceEl = slideView;
     } else if (activeTab === 'visual' && visualKind === 'mindMap') {
       mindView.classList.remove('hidden');
       renderMindMapInto(mindView, memo);
+      activeSurfaceEl = mindView;
     } else if (activeTab === 'markdown') {
       mdView.classList.remove('hidden');
       renderMarkdownInto(mdView, memo.content, memo.isTrashed, memo.id);
+      activeSurfaceEl = mdView;
     } else {
       rawWrap.classList.remove('hidden');
       textarea.disabled = Boolean(memo.isTrashed);
       if (!preserveActiveInput || document.activeElement !== textarea) {
         textarea.value = memo.content || '';
       }
+    }
+
+    const qTrim = (state.searchQuery || '').trim();
+    if (qTrim && activeSurfaceEl) {
+      state.activeDocTotalHits = applyDomSearchHighlights(activeSurfaceEl, qTrim, state.activeSearchHitIndex, state.shouldScrollToHit);
+      state.shouldScrollToHit = false;
+    } else if (qTrim && activeTab === 'raw') {
+      state.activeDocTotalHits = highlightOrSelectRawTextareaMatch(textarea, qTrim, state.activeSearchHitIndex, state.shouldScrollToHit);
+      state.shouldScrollToHit = false;
+    } else {
+      state.activeDocTotalHits = qTrim ? countMemoOccurrences(memo, qTrim) : 0;
     }
 
     document.getElementById('memo-updated-label').textContent = '수정: ' + formatShortDate(memo.updatedAt);
@@ -3910,6 +4035,261 @@
     } else {
       document.getElementById('btn-footer-toggle-mode').textContent = visualKind ? ((visualKind === 'slideDeck' ? '슬라이드 뷰' : '마인드맵 뷰') + '로 전환') : '마크다운 보기로 전환';
     }
+    syncUnifiedSearchUI();
+  }
+
+  // --- Unified Single Search Bar ('모든 메모' vs '선택 메모') & DOM Highlighter ---
+  function applyDomSearchHighlights(rootEl, rawQuery, targetOrdinal, shouldScroll) {
+    const q = String(rawQuery || '').trim();
+    if (!rootEl || !q) return 0;
+    const lowQ = q.toLowerCase();
+    const textNodes = [];
+    const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (node) {
+        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        const p = node.parentElement;
+        if (!p) return NodeFilter.FILTER_REJECT;
+        const tag = p.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'BUTTON' || tag === 'TEXTAREA' || tag === 'INPUT' || p.closest('.studio-toolbar') || p.closest('.remote-build-banner')) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return node.nodeValue.toLowerCase().indexOf(lowQ) !== -1 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      }
+    });
+    let curNode = walker.nextNode();
+    while (curNode) {
+      textNodes.push(curNode);
+      curNode = walker.nextNode();
+    }
+
+    const marks = [];
+    textNodes.forEach((tNode) => {
+      const txt = tNode.nodeValue;
+      const low = txt.toLowerCase();
+      const frag = document.createDocumentFragment();
+      let pos = 0;
+      while (pos < txt.length) {
+        const idx = low.indexOf(lowQ, pos);
+        if (idx === -1) {
+          frag.appendChild(document.createTextNode(txt.slice(pos)));
+          break;
+        }
+        if (idx > pos) {
+          frag.appendChild(document.createTextNode(txt.slice(pos, idx)));
+        }
+        const mark = document.createElement('mark');
+        mark.className = 'search-hit';
+        mark.textContent = txt.slice(idx, idx + q.length);
+        marks.push(mark);
+        frag.appendChild(mark);
+        pos = idx + Math.max(1, q.length);
+      }
+      if (tNode.parentNode) {
+        tNode.parentNode.replaceChild(frag, tNode);
+      }
+    });
+
+    if (!marks.length) return 0;
+    const normIdx = ((targetOrdinal % marks.length) + marks.length) % marks.length;
+    state.activeSearchHitIndex = normIdx;
+    const activeMark = marks[normIdx];
+    activeMark.classList.add('current');
+    if (shouldScroll) {
+      requestAnimationFrame(() => {
+        try { activeMark.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' }); } catch (_) {}
+      });
+    }
+    return marks.length;
+  }
+
+  function highlightOrSelectRawTextareaMatch(textarea, rawQuery, targetOrdinal, shouldScroll) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!textarea || !q) return 0;
+    const val = (textarea.value || '').toLowerCase();
+    const offsets = [];
+    let pos = 0;
+    while (pos < val.length) {
+      const idx = val.indexOf(q, pos);
+      if (idx === -1) break;
+      offsets.push(idx);
+      pos = idx + Math.max(1, q.length);
+    }
+    if (!offsets.length) return 0;
+    const normIdx = ((targetOrdinal % offsets.length) + offsets.length) % offsets.length;
+    state.activeSearchHitIndex = normIdx;
+    if (shouldScroll && document.activeElement !== document.getElementById('search-input')) {
+      const start = offsets[normIdx];
+      try {
+        textarea.focus();
+        textarea.setSelectionRange(start, start + q.length);
+      } catch (_) {}
+    }
+    return offsets.length;
+  }
+
+  function syncUnifiedSearchDockPlacement() {
+    const shell = document.getElementById('unified-search-shell');
+    const listSlot = document.getElementById('list-search-slot');
+    const detailSlot = document.getElementById('detail-search-slot');
+    const detailToggleBtn = document.getElementById('btn-detail-search-toggle');
+    if (!shell || !listSlot || !detailSlot) return;
+
+    const onMobileDetail = isMobileLayout() && state.mobileView === 'detail' && Boolean(state.selectedMemoId);
+    if (onMobileDetail && state.detailSearchDocked) {
+      detailSlot.classList.remove('hidden');
+      if (shell.parentElement !== detailSlot) detailSlot.appendChild(shell);
+    } else {
+      detailSlot.classList.add('hidden');
+      if (shell.parentElement !== listSlot) listSlot.appendChild(shell);
+    }
+    if (detailToggleBtn) {
+      detailToggleBtn.classList.toggle('search-active', Boolean((onMobileDetail && state.detailSearchDocked) || (state.searchQuery || '').trim()));
+    }
+  }
+
+  function syncUnifiedSearchUI() {
+    syncUnifiedSearchDockPlacement();
+    const shell = document.getElementById('unified-search-shell');
+    const scopeBtn = document.getElementById('btn-search-scope');
+    const scopeIcon = document.getElementById('search-scope-icon');
+    const scopeLbl = document.getElementById('search-scope-label');
+    const searchInput = document.getElementById('search-input');
+    const inlineMeta = document.getElementById('search-inline-meta');
+    const hitBadge = document.getElementById('search-hit-badge');
+    const stepBtns = document.getElementById('search-step-btns');
+    const clearBtn = document.getElementById('btn-clear-search');
+    const popover = document.getElementById('search-scope-popover');
+    if (!shell || !scopeBtn || !searchInput) return;
+
+    const isSelectedScope = state.searchScope === 'selected';
+    const qTrim = (state.searchQuery || '').trim();
+    const multiCnt = state.isMultiSelectMode ? Object.keys(state.multiSelectedIds).length : 0;
+    const activeMemo = state.memos.find((m) => m.id === state.selectedMemoId) || null;
+
+    shell.classList.toggle('scope-all', !isSelectedScope);
+    shell.classList.toggle('scope-selected', isSelectedScope);
+    shell.classList.toggle('has-query', Boolean(qTrim));
+
+    scopeBtn.classList.toggle('scope-all', !isSelectedScope);
+    scopeBtn.classList.toggle('scope-selected', isSelectedScope);
+    scopeBtn.setAttribute('aria-expanded', state.searchScopePopoverOpen ? 'true' : 'false');
+    if (scopeIcon) scopeIcon.textContent = isSelectedScope ? '🎯' : '🌐';
+    if (scopeLbl) {
+      scopeLbl.textContent = isSelectedScope
+        ? (multiCnt > 1 ? ('선택 메모 (' + multiCnt + ')') : '선택 메모')
+        : '모든 메모';
+    }
+
+    if (!isSelectedScope) {
+      searchInput.placeholder = state.selectedFilter === 'trash' ? '휴지통 전체 메모 검색...' : '모든 메모 통합 검색...';
+    } else if (multiCnt > 1) {
+      searchInput.placeholder = '선택한 ' + multiCnt + '개 메모 내 검색...';
+    } else if (activeMemo) {
+      const shortT = getDisplayTitle(activeMemo);
+      const clipped = shortT.length > 14 ? (shortT.slice(0, 14).trim() + '…') : shortT;
+      searchInput.placeholder = '"' + clipped + '" 내 검색...';
+    } else {
+      searchInput.placeholder = '먼저 메모를 열거나 선택한 뒤 검색...';
+    }
+
+    if (document.activeElement !== searchInput && searchInput.value !== state.searchQuery) {
+      searchInput.value = state.searchQuery;
+    }
+
+    const selTitleEl = document.getElementById('scope-opt-selected-title');
+    const selDescEl = document.getElementById('scope-opt-selected-desc');
+    if (selTitleEl) {
+      selTitleEl.textContent = multiCnt > 1 ? ('선택 메모 (' + multiCnt + '개 체크됨)') : '선택 메모';
+    }
+    if (selDescEl) {
+      selDescEl.textContent = multiCnt > 1
+        ? ('현재 다중 선택한 ' + multiCnt + '개 메모 안에서만 집중 검색')
+        : (activeMemo ? ('현재 열려 있는 "' + getDisplayTitle(activeMemo).slice(0, 18) + '" 내부만 검색') : '열람 중이거나 다중 선택한 메모 내부만 집중 검색');
+    }
+
+    if (popover) {
+      popover.classList.toggle('hidden', !state.searchScopePopoverOpen);
+      popover.querySelectorAll('.scope-option-card').forEach((btn) => {
+        btn.classList.toggle('active', btn.getAttribute('data-scope') === state.searchScope);
+      });
+    }
+
+    const onMobileDetailDocked = isMobileLayout() && state.mobileView === 'detail' && state.detailSearchDocked;
+    if (clearBtn) {
+      clearBtn.classList.toggle('hidden', !qTrim && !onMobileDetailDocked);
+    }
+
+    if (inlineMeta && hitBadge && stepBtns) {
+      if (!qTrim) {
+        inlineMeta.classList.add('hidden');
+      } else {
+        inlineMeta.classList.remove('hidden');
+        const showDocNavigator = isSelectedScope && multiCnt <= 1 && Boolean(activeMemo);
+        if (showDocNavigator) {
+          const total = state.activeDocTotalHits || 0;
+          const cur = total > 0 ? ((state.activeSearchHitIndex % total) + 1) : 0;
+          hitBadge.textContent = total > 0 ? (cur + ' / ' + total) : '0건';
+          stepBtns.classList.toggle('hidden', total <= 1);
+        } else {
+          const matchedListCount = getFilteredMemos().length;
+          hitBadge.textContent = matchedListCount + '건';
+          stepBtns.classList.add('hidden');
+        }
+      }
+    }
+  }
+
+  function setSearchScope(nextScope) {
+    const normalized = nextScope === 'selected' ? 'selected' : 'all';
+    state.searchScope = normalized;
+    state.searchScopePopoverOpen = false;
+    state.activeSearchHitIndex = 0;
+    state.shouldScrollToHit = Boolean((state.searchQuery || '').trim());
+
+    if (normalized === 'all' && isMobileLayout() && state.mobileView === 'detail' && (state.searchQuery || '').trim()) {
+      state.mobileView = 'list';
+      state.detailSearchDocked = false;
+    }
+    renderAll(true);
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) searchInput.focus();
+  }
+
+  function stepActiveSearchMatch(delta) {
+    const memo = state.memos.find((m) => m.id === state.selectedMemoId);
+    const qTrim = (state.searchQuery || '').trim();
+    if (!memo || !qTrim) return;
+
+    const vKind = getVisualKind(memo);
+    const curTab = getEffectiveTabFor(memo);
+    if (curTab === 'visual' && vKind === 'slideDeck') {
+      const doc = ensureSlideDeckDocument(memo);
+      const slides = doc.slides || [];
+      const totalOnSlide = state.activeDocTotalHits || 0;
+      const nextOrd = state.activeSearchHitIndex + delta;
+      if (totalOnSlide === 0 || nextOrd < 0 || nextOrd >= totalOnSlide) {
+        const curSlide = typeof state.slideIndexByMemo[memo.id] === 'number' ? state.slideIndexByMemo[memo.id] : 0;
+        const lowQ = qTrim.toLowerCase();
+        for (let step = 1; step <= slides.length; step++) {
+          const cand = ((curSlide + (delta >= 0 ? step : -step)) % slides.length + slides.length) % slides.length;
+          const sl = slides[cand];
+          const slText = [sl.categoryTag, sl.headlineTitle, sl.governingTakeaway, sl.businessActionTip].concat(sl.keyBullets || []).join(' ').toLowerCase();
+          if (slText.indexOf(lowQ) !== -1) {
+            state.slideIndexByMemo[memo.id] = cand;
+            state.activeSearchHitIndex = delta >= 0 ? 0 : 9999;
+            state.shouldScrollToHit = true;
+            renderDetailPane(true);
+            return;
+          }
+        }
+      }
+    }
+
+    const total = state.activeDocTotalHits || 0;
+    if (total <= 0) return;
+    state.activeSearchHitIndex = ((state.activeSearchHitIndex + delta) % total + total) % total;
+    state.shouldScrollToHit = true;
+    renderDetailPane(true);
   }
 
   function renderAll(preserveActiveInput) {
@@ -3917,6 +4297,7 @@
     renderSidebar();
     renderMemoList();
     renderDetailPane(Boolean(preserveActiveInput));
+    syncUnifiedSearchUI();
   }
 
   // --- Bottom Sheets & Modals ---
@@ -4457,16 +4838,111 @@
 
     const searchInput = document.getElementById('search-input');
     const clearSearchBtn = document.getElementById('btn-clear-search');
+    const scopeBtn = document.getElementById('btn-search-scope');
+    const scopePopover = document.getElementById('search-scope-popover');
+    const prevHitBtn = document.getElementById('btn-search-prev');
+    const nextHitBtn = document.getElementById('btn-search-next');
+    const detailSearchToggle = document.getElementById('btn-detail-search-toggle');
+
+    if (scopeBtn) {
+      scopeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.searchScopePopoverOpen = !state.searchScopePopoverOpen;
+        syncUnifiedSearchUI();
+      });
+    }
+    if (scopePopover) {
+      scopePopover.querySelectorAll('.scope-option-card').forEach((cardBtn) => {
+        cardBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setSearchScope(cardBtn.getAttribute('data-scope'));
+        });
+      });
+    }
+    document.addEventListener('click', (e) => {
+      if (!state.searchScopePopoverOpen) return;
+      const shell = document.getElementById('unified-search-shell');
+      if (shell && !shell.contains(e.target)) {
+        state.searchScopePopoverOpen = false;
+        syncUnifiedSearchUI();
+      }
+    });
+
+    if (detailSearchToggle) {
+      detailSearchToggle.addEventListener('click', () => {
+        if (state.detailSearchDocked) {
+          state.detailSearchDocked = false;
+          syncUnifiedSearchUI();
+        } else {
+          state.detailSearchDocked = true;
+          state.searchScope = 'selected';
+          state.shouldScrollToHit = Boolean((state.searchQuery || '').trim());
+          renderDetailPane(true);
+          setTimeout(() => { if (searchInput) searchInput.focus(); }, 40);
+        }
+      });
+    }
+
+    if (prevHitBtn) prevHitBtn.addEventListener('click', () => stepActiveSearchMatch(-1));
+    if (nextHitBtn) nextHitBtn.addEventListener('click', () => stepActiveSearchMatch(1));
+
     searchInput.addEventListener('input', () => {
       state.searchQuery = searchInput.value;
-      clearSearchBtn.classList.toggle('hidden', !state.searchQuery);
+      state.activeSearchHitIndex = 0;
+      state.shouldScrollToHit = (state.searchScope === 'selected');
+      if (state.searchScope === 'all' && isMobileLayout() && state.mobileView === 'detail' && (state.searchQuery || '').trim()) {
+        state.mobileView = 'list';
+        state.detailSearchDocked = false;
+      }
       renderMemoList();
+      renderDetailPane(true);
+      syncUnifiedSearchUI();
+    });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        stepActiveSearchMatch(e.shiftKey ? -1 : 1);
+      } else if (e.key === 'Escape') {
+        if (state.searchScopePopoverOpen) {
+          state.searchScopePopoverOpen = false;
+          syncUnifiedSearchUI();
+        } else if (state.searchQuery) {
+          searchInput.value = '';
+          state.searchQuery = '';
+          state.activeSearchHitIndex = 0;
+          renderMemoList();
+          renderDetailPane(true);
+          syncUnifiedSearchUI();
+        }
+      }
     });
     clearSearchBtn.addEventListener('click', () => {
-      searchInput.value = '';
-      state.searchQuery = '';
-      clearSearchBtn.classList.add('hidden');
-      renderMemoList();
+      if (state.searchQuery) {
+        searchInput.value = '';
+        state.searchQuery = '';
+        state.activeSearchHitIndex = 0;
+        renderMemoList();
+        renderDetailPane(true);
+        syncUnifiedSearchUI();
+        searchInput.focus();
+      } else if (state.detailSearchDocked) {
+        state.detailSearchDocked = false;
+        syncUnifiedSearchUI();
+      }
+    });
+
+    // iPad / Desktop keyboard shortcut Cmd+F / Ctrl+F focuses unified search bar
+    document.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        if (isMobileLayout() && state.mobileView === 'detail' && state.selectedMemoId) {
+          state.detailSearchDocked = true;
+          state.searchScope = 'selected';
+        }
+        syncUnifiedSearchUI();
+        searchInput.focus();
+        searchInput.select();
+      }
     });
 
     document.getElementById('btn-cycle-sort').addEventListener('click', () => {
@@ -4478,6 +4954,7 @@
     // Detail header & navigation
     document.getElementById('btn-back-to-list').addEventListener('click', () => {
       state.mobileView = 'list';
+      state.detailSearchDocked = false;
       state.activeRawMemoId = null;
       state.slideFullscreen = false;
       renderAll(false);

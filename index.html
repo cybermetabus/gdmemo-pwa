@@ -96,10 +96,46 @@
 
       <!-- Quick Filter Chips & Search Bar -->
       <div class="list-controls">
-        <div class="search-box">
-          <span class="search-icon">🔍</span>
-          <input id="search-input" type="search" placeholder="제목, 본문, 폴더 검색..." autocomplete="off" />
-          <button id="btn-clear-search" class="clear-btn hidden" aria-label="검색어 지우기">✕</button>
+        <div id="list-search-slot" class="search-slot">
+          <div id="unified-search-shell" class="unified-search-shell scope-all">
+            <div class="unified-search-bar">
+              <button id="btn-search-scope" type="button" class="search-scope-pill scope-all" aria-haspopup="true" aria-expanded="false" title="검색 범위 옵션 선택 (모든 메모 / 선택 메모)">
+                <span id="search-scope-icon" class="scope-pill-icon">🌐</span>
+                <span id="search-scope-label" class="scope-pill-label">모든 메모</span>
+                <span class="scope-pill-caret">▾</span>
+              </button>
+              <input id="search-input" type="search" placeholder="모든 메모 통합 검색..." autocomplete="off" />
+              <div id="search-inline-meta" class="search-inline-meta hidden">
+                <span id="search-hit-badge" class="search-hit-badge">0건</span>
+                <div id="search-step-btns" class="search-step-btns hidden">
+                  <button id="btn-search-prev" type="button" class="search-step-btn" aria-label="이전 일치 항목" title="이전 일치 위치">▲</button>
+                  <button id="btn-search-next" type="button" class="search-step-btn" aria-label="다음 일치 항목" title="다음 일치 위치">▼</button>
+                </div>
+              </div>
+              <button id="btn-clear-search" type="button" class="clear-btn hidden" aria-label="검색어 지우기">✕</button>
+            </div>
+
+            <!-- Sleek Floating Search Scope Option Popover -->
+            <div id="search-scope-popover" class="search-scope-popover hidden" role="menu">
+              <div class="scope-popover-caption">검색 범위 옵션</div>
+              <button type="button" class="scope-option-card active" data-scope="all" role="menuitemradio">
+                <span class="scope-opt-badge all">🌐</span>
+                <span class="scope-opt-body">
+                  <strong class="scope-opt-title">모든 메모</strong>
+                  <small class="scope-opt-desc">폴더 구분 없이 전체 메모 제목·본문에서 통합 검색</small>
+                </span>
+                <span class="scope-opt-check">✓</span>
+              </button>
+              <button type="button" class="scope-option-card" data-scope="selected" role="menuitemradio">
+                <span class="scope-opt-badge selected">🎯</span>
+                <span class="scope-opt-body">
+                  <strong class="scope-opt-title" id="scope-opt-selected-title">선택 메모</strong>
+                  <small class="scope-opt-desc" id="scope-opt-selected-desc">현재 열려 있거나 체크한 메모 내부만 집중 검색</small>
+                </span>
+                <span class="scope-opt-check">✓</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         <div class="quick-chips-row">
@@ -163,10 +199,14 @@
         </div>
 
         <div class="detail-actions">
+          <button id="btn-detail-search-toggle" type="button" class="icon-btn mobile-only" title="이 메모 또는 전체 메모 검색">🔍</button>
           <button id="btn-toggle-star" class="icon-btn" title="중요 메모">☆</button>
           <button id="btn-open-memo-menu" class="icon-btn" title="폴더·테마·삭제 메뉴">⋮</button>
         </div>
       </header>
+
+      <!-- Shared Single Search Bar Slot when docked in Mobile Detail View -->
+      <div id="detail-search-slot" class="search-slot detail-search-slot hidden"></div>
 
       <!-- Secondary Metadata Strip: Folder Pill + Create Slide Deck + Color Theme Dots -->
       <div id="detail-meta-bar" class="detail-meta-bar">
